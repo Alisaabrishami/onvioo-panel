@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { defaultContentTitle, formatEta, formatSpeed, planChunks, uploadFingerprint } from "./upload-helpers";
+import { defaultContentTitle, formatEta, formatSpeed, inferMimeType, planChunks, uploadFingerprint } from "./upload-helpers";
 
 describe("resumable upload helpers", () => {
   it("splits files into accurate byte ranges", () => {
@@ -25,5 +25,12 @@ describe("resumable upload helpers", () => {
     expect(defaultContentTitle("reel", "معرفی-محصول-جدید.mp4")).toBe("معرفی محصول جدید");
     expect(defaultContentTitle("story", "VID_20261231.mp4")).toBe("استوری جدید");
     expect(defaultContentTitle("reel", null)).toBe("ریلز جدید");
+  });
+
+  it("infers MIME types when browser leaves File.type empty", () => {
+    expect(inferMimeType("clip.MOV", "")).toBe("video/quicktime");
+    expect(inferMimeType("reel.mkv", "application/octet-stream")).toBe("video/x-matroska");
+    expect(inferMimeType("cover.png", "image/png")).toBe("image/png");
+    expect(inferMimeType("archive.unknown", "")).toBe("application/octet-stream");
   });
 });

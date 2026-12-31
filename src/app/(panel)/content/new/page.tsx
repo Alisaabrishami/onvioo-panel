@@ -2,8 +2,7 @@ import type { Metadata } from "next";
 import { Card, PageHeader } from "@/components/ui";
 import { requireTeam } from "@/lib/auth/dal";
 import { clientOptions, isUuid, shootOptions, teamOptions } from "@/lib/data";
-import { createContent } from "../actions";
-import { ContentForm } from "../content-form";
+import { NewContentClient } from "./new-content-client";
 
 export const metadata: Metadata = { title: "محتوای جدید" };
 
@@ -16,15 +15,14 @@ export default async function NewContentPage(props: PageProps<"/content/new">) {
 
   return (
     <>
-      <PageHeader title="محتوای جدید" description="ایده را ثبت کنید؛ بعد روی بورد مرحله‌به‌مرحله جلو می‌رود" />
+      <PageHeader title="محتوای جدید" description="ایده و جزئیات را ثبت کنید و در صورت نیاز همان‌جا فایل‌ها را آپلود کنید" />
       <Card className="max-w-3xl">
-        <ContentForm
-          action={createContent}
+        <NewContentClient
           clients={clients}
           team={team}
           shoots={shoots}
-          initial={{ clientId, shootId }}
-          submitLabel="ثبت محتوا"
+          initialClientId={clientId}
+          initialShootId={shootId}
         />
       </Card>
     </>

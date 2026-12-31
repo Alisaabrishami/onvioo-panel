@@ -2,6 +2,7 @@
 
 import { CheckCircle2, Info, RefreshCw, Sparkles, X } from "lucide-react";
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { Badge, Button } from "@/components/ui";
 import { formatIsoDate, formatJalaliDateTime, toPersianDigits } from "@/lib/format";
 import {
@@ -249,18 +250,20 @@ export function AppUpdateProvider({ children }: { children: React.ReactNode }) {
         </div>
       )}
 
-      {/* Interactive Changelog & Update Modal */}
-      {dialogOpen && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="changelog-title"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm print:hidden"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setDialogOpen(false);
-          }}
-        >
-          <div className="glass flex max-h-[85dvh] w-full max-w-xl animate-pop flex-col rounded-[28px] border border-border p-5 shadow-2xl">
+      {/* Interactive Changelog & Update Modal (portaled to body so it always sits above cards) */}
+      {dialogOpen &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="changelog-title"
+            className="fixed inset-0 z-[100] flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm print:hidden"
+            onClick={(e) => {
+              if (e.target === e.currentTarget) setDialogOpen(false);
+            }}
+          >
+            <div className="flex max-h-[85dvh] w-full max-w-xl animate-pop flex-col rounded-[28px] border border-border-strong bg-surface-solid p-5 shadow-2xl">
             <div className="flex items-start justify-between gap-3 border-b border-border pb-3">
               <div>
                 <h2 id="changelog-title" className="flex items-center gap-2 text-base font-bold">
@@ -344,8 +347,9 @@ export function AppUpdateProvider({ children }: { children: React.ReactNode }) {
               </Button>
             </div>
           </div>
-        </div>
-      )}
+        </div>,
+          document.body,
+        )}
     </UpdateContext.Provider>
   );
 }

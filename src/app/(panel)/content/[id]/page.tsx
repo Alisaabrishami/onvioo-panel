@@ -133,6 +133,62 @@ export default async function ContentDetailPage(props: PageProps<"/content/[id]"
     isClient: m.role === "client" || m.author === null,
   }));
 
+  const filesCard = (
+    <Card>
+      <div className="mb-3 flex items-center justify-between gap-2">
+        <h2 className="font-semibold">فایل‌ها، ویدیوها و آپلود</h2>
+        {files.length > 0 && (
+          <span className="rounded-full bg-muted px-2.5 py-0.5 text-xs text-muted-foreground">
+            {toPersianDigits(files.length)} فایل
+          </span>
+        )}
+      </div>
+      {storageReady && (
+        <div className={files.length > 0 ? "mb-4 border-b border-border pb-4" : ""}>
+          <Uploader fixedClientId={c.clientId} contentId={c.id} defaultKind={files.length === 0 ? "raw" : "edit"} />
+        </div>
+      )}
+      {files.length === 0 ? (
+        <p className="mt-3 text-xs text-muted-foreground">
+          هنوز فایلی برای این محتوا ثبت نشده است؛ از کادر بالا فایل خام یا نسخه تدوین‌شده را آپلود کنید.
+        </p>
+      ) : (
+        <ul className="divide-y divide-border">
+          {files.map((f) => {
+            const Icon = f.mime.startsWith("video/") ? FileVideo : FileIcon;
+            return (
+              <li key={f.id} className="flex items-center gap-3 py-3">
+                <Icon className="size-5 shrink-0 text-muted-foreground" />
+                <div className="min-w-0 flex-1">
+                  <p className="flex items-center gap-2 truncate text-sm font-medium">
+                    <Badge tone={f.kind === "edit" ? "primary" : "neutral"}>
+                      {KIND_LABELS[f.kind]}
+                      {f.version && ` v${toPersianDigits(f.version)}`}
+                    </Badge>
+                    <span className="truncate">{f.name}</span>
+                  </p>
+                  <p className="text-xs text-muted-foreground">
+                    {formatBytes(f.size)} · {formatJalaliDateTime(f.createdAt)}
+                    {f.uploader && ` · ${f.uploader}`}
+                  </p>
+                </div>
+                {f.mime.startsWith("video/") && (
+                  <Link href={`/content/${c.id}/video/${f.id}`} className="inline-flex items-center gap-1 rounded-full px-2.5 py-1.5 text-xs font-medium text-primary hover:bg-primary/10" title="زیرنویس و کلیپ‌ساز">
+                    <Wand2 className="size-4" />
+                    <span className="max-sm:hidden">زیرنویس و کلیپ</span>
+                  </Link>
+                )}
+                <Link href={`/files/${f.id}/download`} prefetch={false} className="rounded-xl p-2 text-muted-foreground hover:bg-muted hover:text-primary" title="دانلود">
+                  <Download className="size-4" />
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </Card>
+  );
+
   return (
     <>
       <PageHeader
@@ -145,56 +201,14 @@ export default async function ContentDetailPage(props: PageProps<"/content/[id]"
       </div>
       <div className="grid gap-6 lg:grid-cols-[1fr_380px] [&>*]:min-w-0">
         <div className="space-y-6">
+          {videos.length === 0 && filesCard}
           <TeamVideoWorkspace
             contentId={c.id}
             videos={videos}
             comments={threadComments}
             canUploadVoice={storageReady}
           />
-          <Card>
-            <h2 className="mb-3 font-semibold">فایل‌ها و نسخه‌ها</h2>
-            {files.length === 0 ? (
-              <p className="text-sm text-muted-foreground">هنوز فایلی برای این محتوا آپلود نشده است.</p>
-            ) : (
-              <ul className="divide-y divide-border">
-                {files.map((f) => {
-                  const Icon = f.mime.startsWith("video/") ? FileVideo : FileIcon;
-                  return (
-                    <li key={f.id} className="flex items-center gap-3 py-3">
-                      <Icon className="size-5 shrink-0 text-muted-foreground" />
-                      <div className="min-w-0 flex-1">
-                        <p className="flex items-center gap-2 truncate text-sm font-medium">
-                          <Badge tone={f.kind === "edit" ? "primary" : "neutral"}>
-                            {KIND_LABELS[f.kind]}
-                            {f.version && ` v${toPersianDigits(f.version)}`}
-                          </Badge>
-                          <span className="truncate">{f.name}</span>
-                        </p>
-                        <p className="text-xs text-muted-foreground">
-                          {formatBytes(f.size)} · {formatJalaliDateTime(f.createdAt)}
-                          {f.uploader && ` · ${f.uploader}`}
-                        </p>
-                      </div>
-                      {f.mime.startsWith("video/") && (
-                        <Link href={`/content/${c.id}/video/${f.id}`} className="inline-flex items-center gap-1 rounded-full px-2.5 py-1.5 text-xs font-medium text-primary hover:bg-primary/10" title="زیرنویس و کلیپ‌ساز">
-                          <Wand2 className="size-4" />
-                          <span className="max-sm:hidden">زیرنویس و کلیپ</span>
-                        </Link>
-                      )}
-                      <Link href={`/files/${f.id}/download`} prefetch={false} className="rounded-xl p-2 text-muted-foreground hover:bg-muted hover:text-primary" title="دانلود">
-                        <Download className="size-4" />
-                      </Link>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-            {storageReady && (
-              <div className="mt-4 border-t border-border pt-4">
-                <Uploader fixedClientId={c.clientId} contentId={c.id} />
-              </div>
-            )}
-          </Card>
+          {videos.length > 0 && filesCard}
           <Card>
             <h2 className="mb-4 font-semibold">جزئیات</h2>
             <ContentForm

@@ -8,7 +8,7 @@ import type { FileKind } from "@/db/schema";
 import { formatTimecode } from "@/lib/content";
 import { formatBytes, toPersianDigits } from "@/lib/format";
 import { extractFilePreview, ResumableUploadTask, type UploadStatus } from "@/lib/resumable-upload";
-import { formatEta, formatSpeed } from "@/lib/upload-helpers";
+import { formatEta, formatSpeed, inferMimeType } from "@/lib/upload-helpers";
 import { cn, localId } from "@/lib/utils";
 
 type UploadItem = {
@@ -51,6 +51,7 @@ export function Uploader({
   const router = useRouter();
   const inputRef = useRef<HTMLInputElement>(null);
   const tasksRef = useRef<Map<string, ResumableUploadTask>>(new Map());
+  const doneIdsRef = useRef<Set<string>>(new Set());
   const revokersRef = useRef<(() => void)[]>([]);
   const [clientId, setClientId] = useState(fixedClientId ?? "");
   const [kind, setKind] = useState<FileKind>(defaultKind);
@@ -73,7 +74,7 @@ export function Uploader({
       id,
       name: file.name,
       size: file.size,
-      mime: file.type || "application/octet-stream",
+      mime: inferMimeType(file.name, file.type),
       status: "uploading",
       progress: 0,
       uploadedBytes: 0,
@@ -106,8 +107,9 @@ export function Uploader({
           error: snap.error,
         });
         if (snap.status === "done") {
+          doneIdsRef.current.add(id);
           router.refresh();
-          const allDone = [...tasksRef.current.values()].every((t) => t === task || true);
+          const allDone = [...tasksRef.current.keys()].every((k) => doneIdsRef.current.has(k));
           if (allDone) onAllComplete?.();
         }
       },
@@ -126,6 +128,7 @@ export function Uploader({
       void task.cancel();
       tasksRef.current.delete(id);
     }
+    doneIdsRef.current.delete(id);
     setItems((prev) => prev.filter((it) => it.id !== id));
   }
 

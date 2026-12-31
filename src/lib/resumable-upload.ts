@@ -1,7 +1,7 @@
 "use client";
 
 import type { FileKind } from "@/db/schema";
-import { CHUNK_SIZE, MAX_PARALLEL_PARTS, planChunks, uploadFingerprint } from "./upload-helpers";
+import { CHUNK_SIZE, MAX_PARALLEL_PARTS, inferMimeType, planChunks, uploadFingerprint } from "./upload-helpers";
 
 export type UploadStatus = "queued" | "uploading" | "paused" | "offline" | "completing" | "done" | "error" | "cancelled";
 
@@ -31,11 +31,12 @@ type SavedSession = {
 
 // Extracts a crisp local thumbnail and video duration right in the browser before upload finishes
 export function extractFilePreview(file: File): Promise<{ thumbUrl: string | null; durationSec: number | null; revoke?: () => void }> {
-  if (file.type.startsWith("image/")) {
+  const mime = inferMimeType(file.name, file.type);
+  if (mime.startsWith("image/")) {
     const url = URL.createObjectURL(file);
     return Promise.resolve({ thumbUrl: url, durationSec: null, revoke: () => URL.revokeObjectURL(url) });
   }
-  if (!file.type.startsWith("video/")) {
+  if (!mime.startsWith("video/")) {
     return Promise.resolve({ thumbUrl: null, durationSec: null });
   }
   return new Promise((resolve) => {
@@ -324,7 +325,7 @@ export class ResumableUploadTask {
       action: "init",
       name: this.file.name,
       size: this.file.size,
-      mime: this.file.type || "application/octet-stream",
+      mime: inferMimeType(this.file.name, this.file.type),
       clientId: this.target.clientId ?? null,
       contentId: this.target.contentId ?? null,
       kind: this.target.kind,
@@ -385,6 +386,11 @@ export class ResumableUploadTask {
 
   private async run() {
     if (this.paused || this.cancelled || this.status === "done") return;
+    if (this.file.size <= 0) {
+      this.status = "error";
+      this.emit({ error: "فایل خالی است (حجم صفر بایت)" });
+      return;
+    }
     if (typeof navigator !== "undefined" && !navigator.onLine) {
       this.status = "offline";
       this.emit({ error: "اینترنت قطع است؛ به محض وصل شدن ادامه می‌دهد" });
@@ -425,7 +431,7 @@ export class ResumableUploadTask {
         parts: parts.map((p) => ({ partNumber: p.partNumber, etag: this.completedParts.get(p.partNumber) })),
         name: this.file.name,
         size: this.file.size,
-        mime: this.file.type || "application/octet-stream",
+        mime: inferMimeType(this.file.name, this.file.type),
         clientId: this.target.clientId ?? null,
         contentId: this.target.contentId ?? null,
         kind: this.target.kind,

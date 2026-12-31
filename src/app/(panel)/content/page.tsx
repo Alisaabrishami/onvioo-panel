@@ -12,6 +12,7 @@ import { toPersianDigits } from "@/lib/format";
 import { getSetting } from "@/lib/settings";
 import { saveReviewSettings } from "./actions";
 import { Board } from "./board";
+import { QuickContentUploadButton } from "../dashboard/quick-content-upload";
 
 export const metadata: Metadata = { title: "محتوا" };
 
@@ -73,13 +74,16 @@ export default async function ContentPage(props: PageProps<"/content">) {
         title="محتوا"
         description="مسیر هر ریلز و استوری از ایده تا انتشار؛ کارت‌ها را بین ستون‌ها بکشید"
         actions={
-          <Link
-            href="/content/new"
-            className="inline-flex h-10 items-center gap-2 rounded-full bg-primary px-5 text-sm font-semibold text-primary-foreground shadow-glow transition-[filter,transform] hover:brightness-105 active:scale-[0.97]"
-          >
-            <Plus className="size-4" />
-            محتوای جدید
-          </Link>
+          <div className="flex flex-wrap items-center gap-2">
+            <QuickContentUploadButton clients={clients} defaultClientId={clientId ?? undefined} />
+            <Link
+              href="/content/new"
+              className="inline-flex h-10 items-center gap-1.5 rounded-full border border-border bg-surface-raised/60 px-4 text-sm font-medium text-foreground transition-colors hover:border-border-strong hover:bg-muted"
+            >
+              <Plus className="size-4" />
+              فرم کامل محتوا
+            </Link>
+          </div>
         }
       />
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2 text-sm">
