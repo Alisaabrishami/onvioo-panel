@@ -16,6 +16,7 @@ import { ensureReviewToken, moveContentStage } from "@/lib/pipeline";
 import { REVIEW_TASK_KEY, parseTimecode } from "@/lib/content";
 import { notifyClient, notifyTeam } from "@/lib/notify";
 import { getSetting, setSetting } from "@/lib/settings";
+import { defaultContentTitle } from "@/lib/upload-helpers";
 
 const contentSchema = z.object({
   title: z.string().trim().min(2, { error: "عنوان محتوا را وارد کنید" }),
@@ -65,6 +66,44 @@ export async function createContent(_: FormState, formData: FormData): Promise<F
   await audit(user.id, "create", "content", content.id, { title: parsed.data.title });
   revalidateContent();
   redirect(`/content/${content.id}`);
+}
+
+export type CreateContentUploadResult =
+  | { ok: true; contentId: string; clientId: string; title: string }
+  | { ok: false; errors?: Record<string, string[]>; message?: string };
+
+// Creates content from /content/new without redirecting so selected files can upload immediately in-place
+export async function createContentForUpload(formData: FormData): Promise<CreateContentUploadResult> {
+  const user = await requireTeam();
+  const typeRaw = String(formData.get("type") ?? "reel");
+  const typeVal = (schema.contentTypeEnum.enumValues.includes(typeRaw as schema.ContentType)
+    ? typeRaw
+    : "reel") as schema.ContentType;
+  const rawTitle = String(formData.get("title") ?? "").trim();
+  const firstFileName = String(formData.get("firstFileName") ?? "").trim();
+  if (!rawTitle && firstFileName) {
+    formData.set("title", defaultContentTitle(typeVal, firstFileName));
+  }
+
+  const parsed = readContentForm(formData);
+  if (!parsed.success) {
+    const { fieldErrors } = z.flattenError(parsed.error);
+    return { ok: false, errors: fieldErrors };
+  }
+
+  const hasFiles = formData.get("hasFiles") === "1";
+  const fileKind = String(formData.get("fileKind") ?? "raw");
+  const initialStage: schema.ContentStage = !hasFiles ? "idea" : fileKind === "edit" ? "internal_review" : "shot";
+
+  const [content] = await db
+    .insert(schema.contents)
+    .values({ ...parsed.data, stage: initialStage, createdBy: user.id })
+    .returning({ id: schema.contents.id, stage: schema.contents.stage, clientId: schema.contents.clientId, title: schema.contents.title });
+  await db.insert(schema.contentEvents).values({ contentId: content.id, userId: user.id, toStage: content.stage });
+  await audit(user.id, "create", "content", content.id, { title: content.title, hasFiles });
+  revalidateContent(content.id);
+  revalidatePath("/dashboard");
+  return { ok: true, contentId: content.id, clientId: content.clientId, title: content.title };
 }
 
 export async function updateContent(contentId: string, _: FormState, formData: FormData): Promise<FormState> {

@@ -19,12 +19,13 @@ import {
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { Button, Field, Input, Select } from "@/components/ui";
 import type { ContentType, FileKind } from "@/db/schema";
 import { TYPE_LABELS, formatTimecode } from "@/lib/content";
 import { formatBytes, toPersianDigits } from "@/lib/format";
 import { extractFilePreview, ResumableUploadTask, type UploadStatus } from "@/lib/resumable-upload";
-import { formatEta, formatSpeed } from "@/lib/upload-helpers";
+import { formatEta, formatSpeed, inferMimeType } from "@/lib/upload-helpers";
 import { cn, localId } from "@/lib/utils";
 import { quickCreateContent } from "./actions";
 
@@ -48,10 +49,18 @@ const FILE_KINDS: { value: FileKind; label: string; hint: string }[] = [
   { value: "cover", label: "کاور / تصویر", hint: "کاور یا فایل همراه" },
 ];
 
-export function QuickContentUploadButton({ clients }: { clients: { id: string; name: string }[] }) {
+export function QuickContentUploadButton({
+  clients,
+  defaultClientId,
+  label = "ایجاد محتوا و آپلود فایل",
+}: {
+  clients: { id: string; name: string }[];
+  defaultClientId?: string;
+  label?: string;
+}) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
-  const [clientId, setClientId] = useState(clients[0]?.id ?? "");
+  const [clientId, setClientId] = useState(defaultClientId || clients[0]?.id || "");
   const [type, setType] = useState<ContentType>("reel");
   const [fileKind, setFileKind] = useState<FileKind>("raw");
   const [title, setTitle] = useState("");
@@ -71,6 +80,33 @@ export function QuickContentUploadButton({ clients }: { clients: { id: string; n
       for (const r of revokers) r();
     };
   }, []);
+
+  const hasActiveUpload = files.some((f) => f.status === "uploading" || f.status === "completing");
+
+  // Lock page scroll while modal is open and allow closing with Escape
+  useEffect(() => {
+    if (!open) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      if (hasActiveUpload && !window.confirm("آپلود هنوز تمام نشده است. اگر ببندید، با انتخاب دوباره فایل‌ها از ادامه آپلود می‌شوند. بسته شود؟")) {
+        return;
+      }
+      for (const task of tasksRef.current.values()) task.pause();
+      tasksRef.current.clear();
+      setFiles([]);
+      setTitle("");
+      setError(null);
+      setCreated(null);
+      setOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [open, hasActiveUpload]);
 
   const patchFile = (id: string, patch: Partial<QueuedFile>) =>
     setFiles((prev) => prev.map((f) => (f.id === id ? { ...f, ...patch } : f)));
@@ -184,24 +220,19 @@ export function QuickContentUploadButton({ clients }: { clients: { id: string; n
   const uploadedBytes = files.reduce((s, f) => s + f.uploadedBytes, 0);
   const overallPct = totalBytes > 0 ? Math.round((uploadedBytes / totalBytes) * 100) : 0;
 
-  return (
-    <>
-      <Button type="button" onClick={() => setOpen(true)} className="h-10 px-5 text-sm">
-        <Plus className="size-4" />
-        ایجاد محتوا و آپلود فایل
-      </Button>
-
-      {open && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="quick-upload-title"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-3 backdrop-blur-sm md:p-6"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) resetAndClose();
-          }}
-        >
-          <div className="glass flex max-h-[90dvh] w-full max-w-2xl animate-pop flex-col rounded-[28px] border border-border p-5 shadow-2xl">
+  const modal =
+    open && typeof document !== "undefined"
+      ? createPortal(
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="quick-upload-title"
+            className="fixed inset-0 z-[100] flex items-center justify-center bg-black/70 p-3 backdrop-blur-sm md:p-6"
+            onClick={(e) => {
+              if (e.target === e.currentTarget) resetAndClose();
+            }}
+          >
+            <div className="flex max-h-[90dvh] w-full max-w-2xl animate-pop flex-col rounded-[28px] border border-border-strong bg-surface-solid p-5 shadow-2xl">
             <div className="flex items-center justify-between gap-2 border-b border-border pb-3">
               <div className="flex items-center gap-2">
                 <span className="flex size-9 items-center justify-center rounded-2xl bg-primary/15 text-primary">
@@ -359,8 +390,9 @@ export function QuickContentUploadButton({ clients }: { clients: { id: string; n
                     const pct = Math.round(it.progress * 100);
                     const remaining = Math.max(0, it.file.size - it.uploadedBytes);
                     const eta = it.status === "uploading" ? formatEta(remaining, it.speedBps) : "";
-                    const isVideo = it.file.type.startsWith("video/");
-                    const isImage = it.file.type.startsWith("image/");
+                    const mime = inferMimeType(it.file.name, it.file.type);
+                    const isVideo = mime.startsWith("video/");
+                    const isImage = mime.startsWith("image/");
                     return (
                       <li key={it.id} className="rounded-2xl border border-border bg-muted/40 p-3">
                         <div className="flex items-start gap-3">
@@ -519,8 +551,18 @@ export function QuickContentUploadButton({ clients }: { clients: { id: string; n
               </Button>
             </div>
           </div>
-        </div>
-      )}
+        </div>,
+        document.body,
+      )
+      : null;
+
+  return (
+    <>
+      <Button type="button" onClick={() => setOpen(true)} className="h-10 px-5 text-sm">
+        <Plus className="size-4" />
+        {label}
+      </Button>
+      {modal}
     </>
   );
 }

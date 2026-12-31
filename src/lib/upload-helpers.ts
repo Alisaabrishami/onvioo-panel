@@ -67,3 +67,32 @@ export function defaultContentTitle(type: ContentType, firstFileName?: string | 
   }
   return `${TYPE_TITLE[type]} جدید`;
 }
+
+const EXT_MIME: Record<string, string> = {
+  mp4: "video/mp4",
+  m4v: "video/mp4",
+  mov: "video/quicktime",
+  webm: "video/webm",
+  mkv: "video/x-matroska",
+  avi: "video/x-msvideo",
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  png: "image/png",
+  webp: "image/webp",
+  gif: "image/gif",
+  heic: "image/heic",
+  mp3: "audio/mpeg",
+  wav: "audio/wav",
+  ogg: "audio/ogg",
+  m4a: "audio/mp4",
+  pdf: "application/pdf",
+  zip: "application/zip",
+};
+
+// Falls back to file extension when Windows/mobile browsers leave File.type empty (e.g. .mov, .mkv, .heic)
+export function inferMimeType(fileName: string, reportedMime?: string | null): string {
+  const clean = (reportedMime ?? "").trim();
+  if (clean && clean !== "application/octet-stream") return clean;
+  const ext = fileName.split(".").pop()?.toLowerCase() ?? "";
+  return EXT_MIME[ext] ?? "application/octet-stream";
+}
