@@ -6,8 +6,10 @@ import { Card, PageHeader, toneClasses, type Tone } from "@/components/ui";
 import { db, schema } from "@/db";
 import { requireTeam } from "@/lib/auth/dal";
 import { STAGES, STAGE_LABELS } from "@/lib/content";
+import { clientOptions } from "@/lib/data";
 import { formatBytes, formatJalaliLong, startOfJalaliMonth, toPersianDigits } from "@/lib/format";
 import { FileList } from "../files/file-list";
+import { QuickContentUploadButton } from "./quick-content-upload";
 
 export const metadata: Metadata = { title: "داشبورد" };
 
@@ -22,7 +24,7 @@ const PIPELINE_COLORS = {
 
 export default async function DashboardPage() {
   const user = await requireTeam();
-  const [[activeClients], [inProgress], [myTasks], [monthFiles], byStage] = await Promise.all([
+  const [[activeClients], [inProgress], [myTasks], [monthFiles], byStage, clients] = await Promise.all([
     db.select({ value: count() }).from(schema.clients).where(eq(schema.clients.status, "active")),
     db
       .select({ value: count() })
@@ -41,6 +43,7 @@ export default async function DashboardPage() {
       .from(schema.contents)
       .where(ne(schema.contents.stage, "published"))
       .groupBy(schema.contents.stage),
+    clientOptions(),
   ]);
   const pipeline = STAGES.filter((s) => s !== "published").map((stage) => ({
     stage,
@@ -64,7 +67,11 @@ export default async function DashboardPage() {
 
   return (
     <>
-      <PageHeader title={`سلام ${user.name}`} description={formatJalaliLong(new Date())} />
+      <PageHeader
+        title={`سلام ${user.name}`}
+        description={formatJalaliLong(new Date())}
+        actions={<QuickContentUploadButton clients={clients} />}
+      />
       <div className="stagger mb-6 grid grid-cols-2 gap-3 md:gap-4 lg:grid-cols-4">
         {stats.map(({ label, value, hint, icon: Icon, href, tone }, i) => (
           <Link

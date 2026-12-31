@@ -2,7 +2,7 @@ import { and, eq } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { db, schema } from "@/db";
 import { isUuid } from "@/lib/data";
-import { presignDownload, presignView } from "@/lib/storage";
+import { serveStoredFile } from "@/lib/file-response";
 
 const TOKEN_RE = /^[\w-]{20,40}$/;
 
@@ -38,6 +38,5 @@ export async function GET(request: Request, ctx: RouteContext<"/review/[token]/f
   if (!isEditOfContent && !isPublicVoice) return new NextResponse(null, { status: 404 });
 
   const download = new URL(request.url).searchParams.get("download") === "1";
-  const target = download ? await presignDownload(file.key, file.name) : await presignView(file.key);
-  return NextResponse.redirect(target);
+  return serveStoredFile(request, file, !download);
 }
