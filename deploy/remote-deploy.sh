@@ -10,6 +10,7 @@ BUILD_TIME="${2:-}"
 chmod +x ./*.sh
 
 # Build the cached runtime-base ONCE from the existing onvioo-panel:latest image (keeps node + ffmpeg + /tools/node_modules)
+export DOCKER_BUILDKIT=0
 if ! docker image inspect onvioo-panel/runtime-base >/dev/null 2>&1; then
   if docker image inspect onvioo-panel:latest >/dev/null 2>&1; then
     printf 'FROM onvioo-panel:latest\nUSER root\nRUN rm -rf /app/* /app/.next && mkdir -p /app/uploads && chown app:app /app /app/uploads\n' \

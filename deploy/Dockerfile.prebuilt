@@ -1,7 +1,5 @@
-# syntax=docker/dockerfile:1
 # Thin server-side image wrapper (Onest-style fast delta deploy):
-# Reuses cached onvioo-panel/runtime-base (node:22-alpine + ffmpeg + /tools/node_modules) on the server,
-# so GitHub Actions only rsyncs the changed compiled app files instead of a 200 MB tarball.
+# No "# syntax=" header so the server in Iran never tries to reach Docker Hub!
 FROM onvioo-panel/runtime-base AS runner
 ARG BUILD_SHA=dev
 ARG BUILD_TIME=
