@@ -1,0 +1,20 @@
+# syntax=docker/dockerfile:1
+# Thin server-side image wrapper (Onest-style fast delta deploy):
+# Reuses cached onvioo-panel/runtime-base (node:22-alpine + ffmpeg + /tools/node_modules) on the server,
+# so GitHub Actions only rsyncs the changed compiled app files instead of a 200 MB tarball.
+FROM onvioo-panel/runtime-base AS runner
+ARG BUILD_SHA=dev
+ARG BUILD_TIME=
+ENV NODE_ENV=production PORT=3000 HOSTNAME=0.0.0.0 NEXT_PUBLIC_BUILD_SHA=$BUILD_SHA NEXT_PUBLIC_BUILD_TIME=$BUILD_TIME
+WORKDIR /app
+COPY --chown=app:app standalone ./
+COPY --chown=app:app static ./.next/static
+COPY --chown=app:app public ./public
+COPY drizzle /tools/drizzle
+COPY scripts /tools/scripts
+COPY package.json /tools/package.json
+COPY src/db/schema.ts /tools/src/db/schema.ts
+COPY src/lib/format.ts /tools/src/lib/format.ts
+USER app
+EXPOSE 3000
+CMD ["node", "server.js"]

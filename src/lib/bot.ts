@@ -37,6 +37,14 @@ function apiBase(platform: ChatPlatform): string {
   return PLATFORMS[platform].base;
 }
 
+function apiHeaders(platform: ChatPlatform, extra: Record<string, string> = {}): Record<string, string> {
+  const headers: Record<string, string> = { ...extra };
+  if (platform === "telegram" && process.env.TELEGRAM_RELAY_KEY) {
+    headers["X-Relay-Key"] = process.env.TELEGRAM_RELAY_KEY;
+  }
+  return headers;
+}
+
 export async function botApi<T = unknown>(platform: ChatPlatform, method: string, body: Record<string, unknown> = {}): Promise<T> {
   if (devMode()) {
     console.info(`[bot:${platform}] ${method} ${JSON.stringify(body)}`);
@@ -46,7 +54,7 @@ export async function botApi<T = unknown>(platform: ChatPlatform, method: string
   if (!token) throw new BotApiError(`${platform} bot token is not set`);
   const res = await fetch(`${apiBase(platform)}/bot${token}/${method}`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: apiHeaders(platform, { "Content-Type": "application/json" }),
     body: JSON.stringify(body),
     signal: AbortSignal.timeout(10_000),
   });
@@ -183,6 +191,7 @@ export async function downloadBotFile(
   const info = await botApi<{ file_path?: string; file_size?: number }>(platform, "getFile", { file_id: fileId });
   if (!info.file_path || (info.file_size && info.file_size > MAX_BOT_FILE_BYTES)) return null;
   const res = await fetch(`${apiBase(platform)}/file/bot${token}/${info.file_path}`, {
+    headers: apiHeaders(platform),
     signal: AbortSignal.timeout(30_000),
   });
   if (!res.ok) return null;
