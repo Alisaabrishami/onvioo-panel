@@ -21,7 +21,10 @@ jobs:
 
       - name: Build image
         run: |
-          docker build -t onvioo-panel:${{ github.sha }} .
+          docker build \
+            --build-arg BUILD_SHA=${{ github.sha }} \
+            --build-arg BUILD_TIME=$(date -u +%Y-%m-%dT%H:%M:%SZ) \
+            -t onvioo-panel:${{ github.sha }} .
           docker save onvioo-panel:${{ github.sha }} | gzip -1 > image.tar.gz
           ls -lh image.tar.gz
 

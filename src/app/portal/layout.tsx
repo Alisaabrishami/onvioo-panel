@@ -8,6 +8,7 @@ import { requireClient } from "@/lib/auth/dal";
 import { unreadCount } from "@/lib/notifications";
 import { Logo } from "@/components/logo";
 import { ThemeToggle } from "@/components/theme-toggle";
+import { VersionButton } from "@/components/app-update";
 import { PortalNav } from "./portal-nav";
 
 export default function PortalLayout({ children }: LayoutProps<"/portal">) {
@@ -42,7 +43,8 @@ async function PortalHeader() {
             </div>
           }
         />
-        <div className="flex items-center">
+        <div className="flex items-center gap-0.5">
+          <VersionButton compact />
           <Link href="/portal/account" title="حساب من" className="flex size-9 items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground">
             <UserRound className="size-4" />
           </Link>

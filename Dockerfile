@@ -8,12 +8,17 @@ COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 RUN pnpm install --frozen-lockfile
 
 FROM base AS build
+ARG BUILD_SHA=dev
+ARG BUILD_TIME=
+ENV NEXT_PUBLIC_BUILD_SHA=$BUILD_SHA NEXT_PUBLIC_BUILD_TIME=$BUILD_TIME
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 RUN pnpm build
 
 FROM base AS runner
-ENV NODE_ENV=production PORT=3000 HOSTNAME=0.0.0.0
+ARG BUILD_SHA=dev
+ARG BUILD_TIME=
+ENV NODE_ENV=production PORT=3000 HOSTNAME=0.0.0.0 NEXT_PUBLIC_BUILD_SHA=$BUILD_SHA NEXT_PUBLIC_BUILD_TIME=$BUILD_TIME
 # ffmpeg cuts clips and burns subtitles into videos
 RUN apk add --no-cache ffmpeg && addgroup -S app && adduser -S app -G app
 COPY --from=build --chown=app:app /app/.next/standalone ./
