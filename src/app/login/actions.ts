@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import * as z from "zod";
 import { db, schema } from "@/db";
 import { audit } from "@/lib/audit";
+import { recordPasswordFailure, TOO_MANY_PASSWORD_ATTEMPTS_MESSAGE, tooManyPasswordFailures } from "@/lib/auth/login-limit";
 import { requestOtp, verifyOtp } from "@/lib/auth/otp";
 import { verifyPassword } from "@/lib/auth/password";
 import { homeFor } from "@/lib/auth/roles";
@@ -45,8 +46,13 @@ export async function loginWithPassword(_: LoginState, formData: FormData): Prom
   if (!phone.success) return { phone: typed, error: phone.error.issues[0].message };
   if (!password) return { phone: typed, error: "رمز عبور را وارد کنید" };
 
+  if (await tooManyPasswordFailures(phone.data)) {
+    return { phone: typed, error: TOO_MANY_PASSWORD_ATTEMPTS_MESSAGE };
+  }
+
   const user = await findActiveUser(phone.data);
   if (!user?.passwordHash || !(await verifyPassword(user.passwordHash, password))) {
+    await recordPasswordFailure(user?.id ?? null, phone.data, "web");
     return { phone: typed, error: "شماره یا رمز عبور اشتباه است" };
   }
   await createSession(user.id);

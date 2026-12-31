@@ -5,7 +5,7 @@ import { useRef, useState } from "react";
 import { finishAttachment, startAttachment } from "@/app/attachment-actions";
 import { formatBytes, toPersianDigits } from "@/lib/format";
 import { putWithProgress } from "@/lib/put-upload";
-import { cn } from "@/lib/utils";
+import { cn, localId } from "@/lib/utils";
 
 type Item = { local: string; name: string; size: number; progress: number; id?: string; error?: string };
 
@@ -23,7 +23,7 @@ export function AttachmentPicker({ clientId, max = 10, onBusyChange }: { clientI
   };
 
   async function upload(file: File) {
-    const local = crypto.randomUUID();
+    const local = localId();
     setItems((prev) => [...prev, { local, name: file.name, size: file.size, progress: 0 }]);
     track(1);
     try {

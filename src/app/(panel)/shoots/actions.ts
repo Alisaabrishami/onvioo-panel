@@ -62,6 +62,7 @@ export async function createShoot(_: FormState, formData: FormData): Promise<For
 
 export async function updateShoot(shootId: string, _: FormState, formData: FormData): Promise<FormState> {
   const user = await requireTeam();
+  if (!isUuid(shootId)) return { message: "جلسه پیدا نشد" };
   const parsed = readShootForm(formData);
   if (!parsed.success) return invalid(parsed.error, formData);
   await db

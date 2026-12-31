@@ -8,7 +8,7 @@ import { db, schema } from "@/db";
 import { audit } from "@/lib/audit";
 import { requireAdmin } from "@/lib/auth/dal";
 import { deleteUserSessions } from "@/lib/auth/session";
-import { normalizePhone } from "@/lib/format";
+import { normalizePhone, toLatinDigits } from "@/lib/format";
 
 export type FormState = {
   errors?: Record<string, string[]>;
@@ -44,6 +44,13 @@ const optionalPhone = z
     return phone;
   });
 
+const quotaInt = z.coerce
+  .number()
+  .int()
+  .min(0)
+  .max(500)
+  .catch(0);
+
 const clientSchema = z.object({
   name: z.string().trim().min(2, { error: "نام مشتری را وارد کنید" }),
   brand: optionalText,
@@ -51,6 +58,9 @@ const clientSchema = z.object({
   phone: optionalPhone,
   status: z.enum(schema.clientStatusEnum.enumValues),
   notes: optionalText,
+  monthlyReels: quotaInt,
+  monthlyStories: quotaInt,
+  monthlyShoots: quotaInt,
 });
 
 function readClientForm(formData: FormData) {
@@ -61,6 +71,9 @@ function readClientForm(formData: FormData) {
     phone: formData.get("phone") ?? "",
     status: formData.get("status") ?? "active",
     notes: formData.get("notes") ?? "",
+    monthlyReels: toLatinDigits(String(formData.get("monthlyReels") ?? "0")) || "0",
+    monthlyStories: toLatinDigits(String(formData.get("monthlyStories") ?? "0")) || "0",
+    monthlyShoots: toLatinDigits(String(formData.get("monthlyShoots") ?? "0")) || "0",
   });
 }
 

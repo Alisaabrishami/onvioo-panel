@@ -10,15 +10,22 @@ const SESSION_DAYS = 30;
 export async function createSession(userId: string): Promise<void> {
   const token = generateSessionToken();
   const expiresAt = new Date(Date.now() + SESSION_DAYS * 24 * 60 * 60 * 1000);
+  const requestHeaders = await headers();
+  const forwardedProto = requestHeaders.get("x-forwarded-proto")?.split(",")[0]?.trim();
+  const secure = forwardedProto
+    ? forwardedProto === "https"
+    : process.env.APP_URL
+      ? process.env.APP_URL.startsWith("https://")
+      : process.env.NODE_ENV === "production";
   await db.insert(schema.sessions).values({
     id: hashToken(token),
     userId,
     expiresAt,
-    userAgent: (await headers()).get("user-agent")?.slice(0, 300) ?? null,
+    userAgent: requestHeaders.get("user-agent")?.slice(0, 300) ?? null,
   });
   (await cookies()).set(SESSION_COOKIE, token, {
     httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
+    secure,
     sameSite: "lax",
     path: "/",
     expires: expiresAt,

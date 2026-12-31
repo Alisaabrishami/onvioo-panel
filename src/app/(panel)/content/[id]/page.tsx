@@ -6,14 +6,16 @@ import { notFound } from "next/navigation";
 import { Badge, Card, PageHeader } from "@/components/ui";
 import { db, schema } from "@/db";
 import { requireTeam } from "@/lib/auth/dal";
-import { STAGE_LABELS, STAGE_TONES, TYPE_LABELS, formatTimecode } from "@/lib/content";
+import { STAGE_LABELS, STAGE_TONES, TYPE_LABELS } from "@/lib/content";
 import { clientOptions, isUuid, shootOptions, teamOptions } from "@/lib/data";
 import { formatBytes, formatJalaliDateTime, jalaliInputValue, toPersianDigits } from "@/lib/format";
+import { getSetting } from "@/lib/settings";
 import { storageConfigured } from "@/lib/storage";
-import { CommentForm } from "@/components/comment-form";
 import { Uploader } from "../../files/uploader";
-import { addComment, deleteContent, updateContent } from "../actions";
+import { deleteContent, updateContent } from "../actions";
 import { ContentForm } from "../content-form";
+import { TeamVideoWorkspace } from "./content-review-client";
+import { InternalReviewPanel } from "./internal-review-panel";
 import { StagePicker } from "./stage-picker";
 import { ViralScoreCard } from "@/components/viral-score-card";
 import { scoreContentAction } from "../../growth/actions";
@@ -37,7 +39,7 @@ export default async function ContentDetailPage(props: PageProps<"/content/[id]"
   if (!content) notFound();
   const c = content.content;
 
-  const [files, comments, events, clients, team, shoots, [viral]] = await Promise.all([
+  const [files, comments, events, reviews, reviewSettings, clients, team, shoots, [viral]] = await Promise.all([
     db
       .select({
         id: schema.files.id,
@@ -58,7 +60,9 @@ export default async function ContentDetailPage(props: PageProps<"/content/[id]"
         id: schema.contentComments.id,
         body: schema.contentComments.body,
         timecode: schema.contentComments.timecode,
+        voiceFileId: schema.contentComments.voiceFileId,
         internal: schema.contentComments.internal,
+        resolvedAt: schema.contentComments.resolvedAt,
         createdAt: schema.contentComments.createdAt,
         author: schema.users.name,
         role: schema.users.role,
@@ -79,6 +83,18 @@ export default async function ContentDetailPage(props: PageProps<"/content/[id]"
       .leftJoin(schema.users, eq(schema.users.id, schema.contentEvents.userId))
       .where(eq(schema.contentEvents.contentId, id))
       .orderBy(desc(schema.contentEvents.createdAt)),
+    db
+      .select({
+        userId: schema.contentReviews.userId,
+        userName: schema.users.name,
+        decision: schema.contentReviews.decision,
+        note: schema.contentReviews.note,
+      })
+      .from(schema.contentReviews)
+      .innerJoin(schema.users, eq(schema.users.id, schema.contentReviews.userId))
+      .where(eq(schema.contentReviews.contentId, id))
+      .orderBy(asc(schema.contentReviews.createdAt)),
+    getSetting("review"),
     clientOptions(),
     teamOptions(),
     shootOptions(c.shootId),
@@ -92,6 +108,30 @@ export default async function ContentDetailPage(props: PageProps<"/content/[id]"
 
   const due = jalaliInputValue(c.dueAt);
   const publish = jalaliInputValue(c.publishAt);
+  const storageReady = storageConfigured();
+
+  // Video sources for the inline pro player: latest edits first, then raw cuts
+  const videos = files
+    .filter((f) => f.mime.startsWith("video/"))
+    .sort((a, b) => (a.kind === "edit" ? -1 : 1) - (b.kind === "edit" ? -1 : 1))
+    .map((f) => ({
+      id: f.id,
+      label: `${KIND_LABELS[f.kind]}${f.version ? ` v${toPersianDigits(f.version)}` : ""} · ${f.name.slice(0, 24)}`,
+      src: `/files/${f.id}/download?inline=1`,
+      downloadHref: `/files/${f.id}/download`,
+    }));
+
+  const threadComments = comments.map((m) => ({
+    id: m.id,
+    body: m.body,
+    timecode: m.timecode,
+    voiceSrc: m.voiceFileId ? `/files/${m.voiceFileId}/download?inline=1` : null,
+    internal: m.internal,
+    resolvedAt: m.resolvedAt ? m.resolvedAt.toISOString() : null,
+    createdAt: m.createdAt.toISOString(),
+    author: m.author ?? "کارفرما",
+    isClient: m.role === "client" || m.author === null,
+  }));
 
   return (
     <>
@@ -103,32 +143,14 @@ export default async function ContentDetailPage(props: PageProps<"/content/[id]"
       <div className="mb-6">
         <StagePicker contentId={c.id} stage={c.stage} />
       </div>
-      <div className="grid gap-6 lg:grid-cols-[1fr_360px] [&>*]:min-w-0">
+      <div className="grid gap-6 lg:grid-cols-[1fr_380px] [&>*]:min-w-0">
         <div className="space-y-6">
-          <Card>
-            <h2 className="mb-4 font-semibold">جزئیات</h2>
-            <ContentForm
-              action={updateContent.bind(null, c.id)}
-              clients={clients}
-              team={team}
-              shoots={shoots}
-              initial={{
-                title: c.title,
-                clientId: c.clientId,
-                type: c.type,
-                assigneeId: c.assigneeId ?? "",
-                shootId: c.shootId ?? "",
-                dueAt: due.date,
-                dueAtTime: due.time === "00:00" ? "" : due.time,
-                publishAt: publish.date,
-                publishAtTime: publish.time === "00:00" ? "" : publish.time,
-                caption: c.caption ?? "",
-                hashtags: c.hashtags ?? "",
-                notes: c.notes ?? "",
-              }}
-              submitLabel="ذخیره تغییرات"
-            />
-          </Card>
+          <TeamVideoWorkspace
+            contentId={c.id}
+            videos={videos}
+            comments={threadComments}
+            canUploadVoice={storageReady}
+          />
           <Card>
             <h2 className="mb-3 font-semibold">فایل‌ها و نسخه‌ها</h2>
             {files.length === 0 ? (
@@ -167,14 +189,46 @@ export default async function ContentDetailPage(props: PageProps<"/content/[id]"
                 })}
               </ul>
             )}
-            {storageConfigured() && (
+            {storageReady && (
               <div className="mt-4 border-t border-border pt-4">
                 <Uploader fixedClientId={c.clientId} contentId={c.id} />
               </div>
             )}
           </Card>
+          <Card>
+            <h2 className="mb-4 font-semibold">جزئیات</h2>
+            <ContentForm
+              action={updateContent.bind(null, c.id)}
+              clients={clients}
+              team={team}
+              shoots={shoots}
+              initial={{
+                title: c.title,
+                clientId: c.clientId,
+                type: c.type,
+                assigneeId: c.assigneeId ?? "",
+                shootId: c.shootId ?? "",
+                dueAt: due.date,
+                dueAtTime: due.time === "00:00" ? "" : due.time,
+                publishAt: publish.date,
+                publishAtTime: publish.time === "00:00" ? "" : publish.time,
+                caption: c.caption ?? "",
+                hashtags: c.hashtags ?? "",
+                notes: c.notes ?? "",
+              }}
+              submitLabel="ذخیره تغییرات"
+            />
+          </Card>
         </div>
         <div className="space-y-6">
+          <InternalReviewPanel
+            contentId={c.id}
+            stage={c.stage}
+            currentUserId={user.id}
+            reviews={reviews}
+            requiredApprovals={reviewSettings.requiredApprovals}
+            reviewToken={c.reviewToken}
+          />
           {c.stage !== "published" && (
             <ViralScoreCard
               score={(viral?.data as ViralScore | undefined) ?? null}
@@ -183,34 +237,6 @@ export default async function ContentDetailPage(props: PageProps<"/content/[id]"
               enabled={aiConfigured()}
             />
           )}
-          <Card>
-            <h2 className="mb-3 font-semibold">نظرها و اصلاحیه‌ها</h2>
-            {comments.length > 0 && (
-              <ul className="mb-4 space-y-3">
-                {comments.map((m) => (
-                  <li key={m.id} className="rounded-xl bg-muted/60 p-3 text-sm">
-                    <div className="mb-1 flex items-center justify-between gap-2 text-xs text-muted-foreground">
-                      <span className="font-medium text-foreground">
-                        {m.author ?? "کاربر حذف‌شده"}
-                        {m.role === "client" && <Badge tone="primary" className="mr-1">مشتری</Badge>}
-                        {m.internal && <Badge className="mr-1">داخلی</Badge>}
-                      </span>
-                      <span>{formatJalaliDateTime(m.createdAt)}</span>
-                    </div>
-                    <p className="whitespace-pre-line leading-6">
-                      {m.timecode !== null && (
-                        <span className="ltr ml-1 inline-block rounded bg-primary/15 px-1.5 text-xs font-medium text-primary">
-                          {formatTimecode(m.timecode)}
-                        </span>
-                      )}
-                      {m.body}
-                    </p>
-                  </li>
-                ))}
-              </ul>
-            )}
-            <CommentForm action={addComment.bind(null, c.id)} allowInternal />
-          </Card>
           <Card>
             <h2 className="mb-3 font-semibold">تاریخچه مراحل</h2>
             <ol className="space-y-2 text-sm">

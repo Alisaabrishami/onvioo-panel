@@ -3,9 +3,13 @@ import { eq } from "drizzle-orm";
 import { db, schema } from "@/db";
 
 export type PaymentSettings = { accountId: string | null; taxBp: number; dueDays: number };
+export type ReviewSettings = { requiredApprovals: number; reviewerIds: string[] };
 
-type Settings = { payment: PaymentSettings };
-const DEFAULTS: Settings = { payment: { accountId: null, taxBp: 0, dueDays: 7 } };
+type Settings = { payment: PaymentSettings; review: ReviewSettings };
+const DEFAULTS: Settings = {
+  payment: { accountId: null, taxBp: 0, dueDays: 7 },
+  review: { requiredApprovals: 3, reviewerIds: [] },
+};
 
 export async function getSetting<K extends keyof Settings>(key: K): Promise<Settings[K]> {
   const [row] = await db.select().from(schema.appSettings).where(eq(schema.appSettings.key, key));

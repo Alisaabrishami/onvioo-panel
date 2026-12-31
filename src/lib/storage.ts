@@ -98,3 +98,10 @@ export async function uploadFile(path: string, key: string, mime: string): Promi
   );
   return size;
 }
+
+export async function uploadBuffer(buf: Buffer, key: string, mime: string): Promise<number> {
+  await s3().send(
+    new PutObjectCommand({ Bucket: bucket(), Key: key, ContentType: mime, ContentLength: buf.byteLength, Body: buf }),
+  );
+  return buf.byteLength;
+}

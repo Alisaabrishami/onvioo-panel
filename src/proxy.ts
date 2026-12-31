@@ -3,8 +3,8 @@ import { NextResponse, type NextRequest } from "next/server";
 const SESSION_COOKIE = "onvioo_session";
 // Cron endpoints authenticate with CRON_SECRET, bot webhooks with BOT_WEBHOOK_SECRET,
 // the mobile API (/api/v1) with bearer tokens;
-// invoice pay links use their own token
-const PUBLIC_PATHS = ["/login", "/api/cron", "/api/bot", "/api/v1", "/pay", "/api/pay"];
+// invoice pay links and magic content review links use their own unguessable tokens
+const PUBLIC_PATHS = ["/login", "/api/cron", "/api/bot", "/api/v1", "/pay", "/api/pay", "/review"];
 
 // Optimistic check only: the cookie's presence. Every page and action
 // still verifies the session against the database.

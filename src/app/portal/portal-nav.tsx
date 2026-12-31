@@ -1,6 +1,6 @@
 "use client";
 
-import { Bell, Bot, Clapperboard, FileChartColumn, FileSignature, Globe, Home, LifeBuoy, Receipt, TrendingUp } from "lucide-react";
+import { Bell, Bot, Clapperboard, FileChartColumn, FileSignature, Globe, Home, LifeBuoy, Receipt, ShoppingBag, TrendingUp } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { toPersianDigits } from "@/lib/format";
@@ -9,6 +9,7 @@ import { cn } from "@/lib/utils";
 const ITEMS = [
   { href: "/portal", label: "خانه", icon: Home },
   { href: "/portal/content", label: "محتوا", icon: Clapperboard },
+  { href: "/portal/products", label: "محصولات استوری", icon: ShoppingBag },
   { href: "/portal/growth", label: "آمار پیج", icon: TrendingUp },
   { href: "/portal/reports", label: "گزارش ماهانه", icon: FileChartColumn },
   { href: "/portal/projects", label: "سایت", icon: Globe },

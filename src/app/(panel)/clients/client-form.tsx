@@ -13,6 +13,9 @@ type ClientValues = {
   phone: string | null;
   status: ClientStatus;
   notes: string | null;
+  monthlyReels?: number;
+  monthlyStories?: number;
+  monthlyShoots?: number;
 };
 
 export function ClientForm({
@@ -51,6 +54,15 @@ export function ClientForm({
             </option>
           ))}
         </Select>
+      </Field>
+      <Field label="ریلز ماهانه (سهمیه پکیج)" htmlFor="monthlyReels" error={e.monthlyReels}>
+        <Input id="monthlyReels" name="monthlyReels" inputMode="numeric" defaultValue={String(v("monthlyReels") || 0)} className="ltr text-right" />
+      </Field>
+      <Field label="استوری ماهانه (سهمیه پکیج)" htmlFor="monthlyStories" error={e.monthlyStories}>
+        <Input id="monthlyStories" name="monthlyStories" inputMode="numeric" defaultValue={String(v("monthlyStories") || 0)} className="ltr text-right" />
+      </Field>
+      <Field label="جلسه ضبط ماهانه" htmlFor="monthlyShoots" error={e.monthlyShoots}>
+        <Input id="monthlyShoots" name="monthlyShoots" inputMode="numeric" defaultValue={String(v("monthlyShoots") || 0)} className="ltr text-right" />
       </Field>
       <div className="sm:col-span-2">
         <Field label="یادداشت" htmlFor="notes" error={e.notes}>
