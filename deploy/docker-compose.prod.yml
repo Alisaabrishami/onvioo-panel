@@ -38,6 +38,8 @@ services:
     # Only reachable from the server itself (Caddy and the cron jobs)
     ports:
       - "127.0.0.1:3000:3000"
+    volumes:
+      - uploads:/app/uploads
 
   caddy:
     image: caddy:2-alpine
@@ -57,5 +59,6 @@ services:
 
 volumes:
   pgdata:
+  uploads:
   caddy_data:
   caddy_config:

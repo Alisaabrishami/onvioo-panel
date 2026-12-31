@@ -8,7 +8,7 @@ import { parseTimecode } from "@/lib/content";
 import { isUuid } from "@/lib/data";
 import type { FormState } from "@/lib/forms";
 import { notifyTeam } from "@/lib/notify";
-import { buildObjectKey, presignUpload, storageConfigured, storedSize } from "@/lib/storage";
+import { buildObjectKey, isLocalKey, presignUpload, storageConfigured, storageMode, storedSize } from "@/lib/storage";
 
 const TOKEN_RE = /^[\w-]{20,40}$/;
 const MAX_VOICE_BYTES = 25 * 1024 * 1024;
@@ -32,7 +32,11 @@ export async function startMagicVoice(
   if (!storageConfigured()) return { ok: false, error: "فضای ذخیره‌سازی تنظیم نشده است" };
   if (input.size <= 0 || input.size > MAX_VOICE_BYTES) return { ok: false, error: "حجم فایل صوتی نباید بیشتر از ۲۵ مگابایت باشد" };
   const key = buildObjectKey(input.name || "voice.webm", row.content.clientId);
-  return { ok: true, key, uploadUrl: await presignUpload(key, input.mime || "audio/webm") };
+  const uploadUrl =
+    storageMode() === "local"
+      ? `/api/uploads/direct?key=${encodeURIComponent(key)}&token=${encodeURIComponent(token)}`
+      : await presignUpload(key, input.mime || "audio/webm");
+  return { ok: true, key, uploadUrl };
 }
 
 export async function finishMagicVoice(
@@ -41,7 +45,7 @@ export async function finishMagicVoice(
 ): Promise<{ ok: true; id: string } | { ok: false; error: string }> {
   const row = await contentByToken(token);
   if (!row) return { ok: false, error: "لینک معتبر نیست" };
-  const folder = `${row.content.clientId}/`;
+  const folder = `${isLocalKey(input.key) ? "local/" : ""}${row.content.clientId}/`;
   if (!input.key.startsWith(folder) || input.key.includes("..")) return { ok: false, error: "کلید فایل معتبر نیست" };
   const size = await storedSize(input.key);
   if (size === null || size > MAX_VOICE_BYTES) return { ok: false, error: "فایل ذخیره نشد؛ دوباره امتحان کنید" };

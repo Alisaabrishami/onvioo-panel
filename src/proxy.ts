@@ -4,7 +4,7 @@ const SESSION_COOKIE = "onvioo_session";
 // Cron endpoints authenticate with CRON_SECRET, bot webhooks with BOT_WEBHOOK_SECRET,
 // the mobile API (/api/v1) with bearer tokens;
 // invoice pay links and magic content review links use their own unguessable tokens
-const PUBLIC_PATHS = ["/login", "/api/cron", "/api/bot", "/api/v1", "/api/version", "/pay", "/api/pay", "/review"];
+const PUBLIC_PATHS = ["/login", "/api/cron", "/api/bot", "/api/v1", "/api/version", "/api/uploads/direct", "/pay", "/api/pay", "/review"];
 
 // Optimistic check only: the cookie's presence. Every page and action
 // still verifies the session against the database.

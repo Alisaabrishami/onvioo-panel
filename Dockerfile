@@ -20,7 +20,7 @@ ARG BUILD_SHA=dev
 ARG BUILD_TIME=
 ENV NODE_ENV=production PORT=3000 HOSTNAME=0.0.0.0 NEXT_PUBLIC_BUILD_SHA=$BUILD_SHA NEXT_PUBLIC_BUILD_TIME=$BUILD_TIME
 # ffmpeg cuts clips and burns subtitles into videos
-RUN apk add --no-cache ffmpeg && addgroup -S app && adduser -S app -G app
+RUN apk add --no-cache ffmpeg && addgroup -S app && adduser -S app -G app && mkdir -p /app/uploads && chown app:app /app/uploads
 COPY --from=build --chown=app:app /app/.next/standalone ./
 COPY --from=build --chown=app:app /app/.next/static ./.next/static
 COPY --from=build --chown=app:app /app/public ./public

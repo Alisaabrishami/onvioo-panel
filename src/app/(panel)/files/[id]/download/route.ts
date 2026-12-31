@@ -1,9 +1,9 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth/dal";
 import { isUuid } from "@/lib/data";
+import { serveStoredFile } from "@/lib/file-response";
 import { OpsError } from "@/lib/ops/errors";
 import { visibleFile } from "@/lib/ops/uploads";
-import { presignDownload, presignView } from "@/lib/storage";
 
 export async function GET(request: Request, ctx: RouteContext<"/files/[id]/download">) {
   const user = await getCurrentUser();
@@ -21,6 +21,5 @@ export async function GET(request: Request, ctx: RouteContext<"/files/[id]/downl
   }
 
   const inline = new URL(request.url).searchParams.get("inline") === "1";
-  const target = inline ? await presignView(file.key) : await presignDownload(file.key, file.name);
-  return NextResponse.redirect(target);
+  return serveStoredFile(request, file, inline);
 }

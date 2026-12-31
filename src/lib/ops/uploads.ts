@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import * as z from "zod";
 import { db, schema } from "@/db";
 import { audit } from "@/lib/audit";
-import { buildObjectKey, presignUpload, storageConfigured, storedSize } from "@/lib/storage";
+import { buildObjectKey, isLocalKey, presignUpload, storageConfigured, storageMode, storedSize } from "@/lib/storage";
 import { type Actor, OpsError, fieldError, missing, parseInput } from "./errors";
 
 // Files go straight from the browser or the app to storage with a presigned
@@ -59,7 +59,11 @@ export async function startUpload(actor: Actor, raw: UploadInput): Promise<Uploa
   const input = parseInput(uploadInput, raw);
   const { clientId } = await placement(actor, input);
   const key = buildObjectKey(input.name, clientId);
-  return { key, uploadUrl: await presignUpload(key, input.mime), method: "PUT", headers: { "Content-Type": input.mime }, expiresIn: 3600 };
+  const uploadUrl =
+    storageMode() === "local"
+      ? `/api/uploads/direct?key=${encodeURIComponent(key)}`
+      : await presignUpload(key, input.mime);
+  return { key, uploadUrl, method: "PUT", headers: { "Content-Type": input.mime }, expiresIn: 3600 };
 }
 
 // The key must be one this person could have been given: under their client's
@@ -69,7 +73,7 @@ export async function finishUpload(actor: Actor, raw: UploadInput & { key: strin
   const { key, ...rest } = raw;
   const input = parseInput(uploadInput, rest);
   const where = await placement(actor, input);
-  const folder = `${where.clientId ?? "general"}/`;
+  const folder = `${isLocalKey(key) ? "local/" : ""}${where.clientId ?? "general"}/`;
   if (typeof key !== "string" || !key.startsWith(folder) || key.includes("..")) throw fieldError("key", "کلید فایل معتبر نیست");
   const [existing] = await db.select({ id: schema.files.id }).from(schema.files).where(eq(schema.files.key, key));
   if (existing) throw new OpsError("conflict", "این فایل قبلاً ثبت شده است", 409);

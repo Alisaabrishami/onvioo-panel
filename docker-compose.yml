@@ -37,6 +37,9 @@ services:
       DATABASE_URL: postgres://onvioo:${POSTGRES_PASSWORD:-onvioo}@db:5432/onvioo
     ports:
       - "3000:3000"
+    volumes:
+      - uploads:/app/uploads
 
 volumes:
   pgdata:
+  uploads:

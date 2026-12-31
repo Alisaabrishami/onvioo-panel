@@ -48,7 +48,13 @@ jobs:
           cp deploy/Caddyfile deploy/*.sh bundle/
           cp .env.example bundle/env.example
           mv image.tar.gz bundle/
-          scp -P "$PORT" -o ServerAliveInterval=30 bundle/* deploy@"$HOST":/opt/onvioo/
+          # Use rsync with partial/resume and retries so slow or flaky international links never stall the upload
+          for try in 1 2 3 4 5 6; do
+            timeout 600 rsync -rlz --partial --inplace --timeout=60 -e "ssh -p $PORT -o ServerAliveInterval=20 -o ServerAliveCountMax=3" bundle/ deploy@"$HOST":/opt/onvioo/ && break
+            [ "$try" = 6 ] && exit 1
+            echo "Transfer interrupted; resuming from where it stopped (try $((try + 1)))"
+            sleep 5
+          done
 
       - name: Restart on server
         env:
