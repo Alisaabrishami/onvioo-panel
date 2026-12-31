@@ -22,12 +22,12 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Button, Field, Input, Select } from "@/components/ui";
 import type { ContentType, FileKind } from "@/db/schema";
-import { TYPE_LABELS, formatTimecode } from "@/lib/content";
+import { STAGE_LABELS, TYPE_LABELS, formatTimecode } from "@/lib/content";
 import { formatBytes, toPersianDigits } from "@/lib/format";
 import { extractFilePreview, ResumableUploadTask, type UploadStatus } from "@/lib/resumable-upload";
 import { formatEta, formatSpeed, inferMimeType } from "@/lib/upload-helpers";
 import { cn, localId } from "@/lib/utils";
-import { quickCreateContent } from "./actions";
+import { listProjectContents, quickCreateContent, type ProjectContentOption } from "./actions";
 
 type QueuedFile = {
   id: string;
@@ -61,6 +61,10 @@ export function QuickContentUploadButton({
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [clientId, setClientId] = useState(defaultClientId || clients[0]?.id || "");
+  const [mode, setMode] = useState<"new" | "existing">("new");
+  const [existingContents, setExistingContents] = useState<ProjectContentOption[]>([]);
+  const [loadedClientId, setLoadedClientId] = useState<string | null>(null);
+  const [selectedContentId, setSelectedContentId] = useState("");
   const [type, setType] = useState<ContentType>("reel");
   const [fileKind, setFileKind] = useState<FileKind>("raw");
   const [title, setTitle] = useState("");
@@ -80,6 +84,23 @@ export function QuickContentUploadButton({
       for (const r of revokers) r();
     };
   }, []);
+
+  // Load active contents of the chosen project when switching to "attach to existing content"
+  useEffect(() => {
+    if (!open || mode !== "existing" || !clientId) return;
+    let alive = true;
+    void listProjectContents(clientId).then((list) => {
+      if (!alive) return;
+      setExistingContents(list);
+      setLoadedClientId(clientId);
+      setSelectedContentId((prev) => (list.some((c) => c.id === prev) ? prev : (list[0]?.id ?? "")));
+    });
+    return () => {
+      alive = false;
+    };
+  }, [open, mode, clientId]);
+
+  const loadingContents = mode === "existing" && Boolean(clientId) && loadedClientId !== clientId;
 
   const hasActiveUpload = files.some((f) => f.status === "uploading" || f.status === "completing");
 
@@ -173,6 +194,26 @@ export function QuickContentUploadButton({
       setError("اول پروژه / مشتری را انتخاب کنید.");
       return;
     }
+
+    if (mode === "existing") {
+      const target = existingContents.find((c) => c.id === selectedContentId);
+      if (!target) {
+        setError("یک محتوای موجود را انتخاب کنید یا حالت «ساخت محتوای جدید» را بزنید.");
+        return;
+      }
+      if (files.length === 0) {
+        setError("حداقل یک فایل برای آپلود انتخاب کنید.");
+        return;
+      }
+      setCreated({ id: target.id, title: target.title });
+      for (const entry of files) {
+        if (entry.status === "queued") {
+          startTaskFor(entry, target.id, clientId, fileKind);
+        }
+      }
+      return;
+    }
+
     setCreating(true);
     try {
       const res = await quickCreateContent({
@@ -276,26 +317,75 @@ export function QuickContentUploadButton({
                     </Field>
                   )}
 
-                  <div>
-                    <p className="mb-1.5 text-sm font-medium">نوع محتوا</p>
-                    <div className="flex flex-wrap gap-2">
-                      {CONTENT_TYPES.map((t) => (
-                        <button
-                          key={t}
-                          type="button"
-                          onClick={() => setType(t)}
-                          className={cn(
-                            "rounded-full px-4 py-2 text-xs font-semibold transition-all",
-                            type === t
-                              ? "bg-primary text-primary-foreground shadow-glow"
-                              : "border border-border bg-muted/60 text-muted-foreground hover:text-foreground",
-                          )}
-                        >
-                          {TYPE_LABELS[t]}
-                        </button>
-                      ))}
+                  {clients.length > 0 && (
+                    <div className="grid grid-cols-2 gap-1.5 rounded-2xl bg-muted/70 p-1 text-xs">
+                      <button
+                        type="button"
+                        onClick={() => setMode("new")}
+                        className={cn(
+                          "rounded-xl py-2 font-semibold transition-colors",
+                          mode === "new" ? "bg-surface-solid text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground",
+                        )}
+                      >
+                        ساخت محتوای جدید
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setMode("existing")}
+                        className={cn(
+                          "rounded-xl py-2 font-semibold transition-colors",
+                          mode === "existing" ? "bg-surface-solid text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground",
+                        )}
+                      >
+                        افزودن به محتوای موجود
+                      </button>
                     </div>
-                  </div>
+                  )}
+
+                  {mode === "existing" ? (
+                    <Field label="کدام محتوا از این پروژه؟" htmlFor="qu-existing">
+                      {loadingContents ? (
+                        <div className="skeleton h-10 rounded-2xl" />
+                      ) : existingContents.length === 0 ? (
+                        <p className="rounded-2xl bg-muted/60 p-3 text-xs text-muted-foreground">
+                          محتوای فعالی برای این پروژه وجود ندارد؛ تب «ساخت محتوای جدید» را انتخاب کنید.
+                        </p>
+                      ) : (
+                        <Select
+                          id="qu-existing"
+                          value={selectedContentId}
+                          onChange={(e) => setSelectedContentId(e.target.value)}
+                        >
+                          {existingContents.map((c) => (
+                            <option key={c.id} value={c.id}>
+                              {c.title} ({TYPE_LABELS[c.type]} · {STAGE_LABELS[c.stage]})
+                            </option>
+                          ))}
+                        </Select>
+                      )}
+                    </Field>
+                  ) : (
+                    <div>
+                      <p className="mb-1.5 text-sm font-medium">نوع محتوا</p>
+                      <div className="flex flex-wrap gap-2">
+                        {CONTENT_TYPES.map((t) => (
+                          <button
+                            key={t}
+                            type="button"
+                            onClick={() => setType(t)}
+                            className={cn(
+                              "rounded-full px-4 py-2 text-xs font-semibold transition-all",
+                              type === t
+                                ? "bg-primary text-primary-foreground shadow-glow"
+                                : "border border-border bg-muted/60 text-muted-foreground hover:text-foreground",
+                            )}
+                          >
+                            {TYPE_LABELS[t]}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
 
                   <div>
                     <p className="mb-1.5 text-sm font-medium">این فایل‌ها چه هستند؟</p>
@@ -319,14 +409,16 @@ export function QuickContentUploadButton({
                     </div>
                   </div>
 
-                  <Field label="موضوع یا عنوان (اختیاری)" htmlFor="qu-title">
-                    <Input
-                      id="qu-title"
-                      value={title}
-                      onChange={(e) => setTitle(e.target.value)}
-                      placeholder="مثلاً: معرفی منوی جدید پاییز (خالی بگذارید از اسم فایل یا نوع محتوا نام‌گذاری می‌شود)"
-                    />
-                  </Field>
+                  {mode === "new" && (
+                    <Field label="موضوع یا عنوان (اختیاری)" htmlFor="qu-title">
+                      <Input
+                        id="qu-title"
+                        value={title}
+                        onChange={(e) => setTitle(e.target.value)}
+                        placeholder="مثلاً: معرفی منوی جدید پاییز (خالی بگذارید از اسم فایل یا نوع محتوا نام‌گذاری می‌شود)"
+                      />
+                    </Field>
+                  )}
                 </>
               )}
 
@@ -510,7 +602,9 @@ export function QuickContentUploadButton({
                 <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-success/40 bg-success/10 p-3.5 text-sm">
                   <span className="flex items-center gap-2 font-semibold text-success">
                     <CheckCircle2 className="size-4" />
-                    محتوا ساخته شد{files.length > 0 ? " و همه فایل‌ها سالم آپلود شدند ✓" : " ✓"}
+                    {mode === "existing"
+                      ? "همه فایل‌ها به این محتوا اضافه شدند ✓"
+                      : `محتوا ساخته شد${files.length > 0 ? " و همه فایل‌ها سالم آپلود شدند ✓" : " ✓"}`}
                   </span>
                   <Link
                     href={`/content/${created.id}`}
@@ -528,13 +622,19 @@ export function QuickContentUploadButton({
 
             <div className="flex flex-wrap items-center gap-2 border-t border-border pt-3">
               {!created ? (
-                <Button type="button" disabled={creating || clients.length === 0} onClick={() => void handleStart()}>
+                <Button
+                  type="button"
+                  disabled={creating || clients.length === 0 || (mode === "existing" && (!selectedContentId || files.length === 0))}
+                  onClick={() => void handleStart()}
+                >
                   <CloudUpload className="size-4" />
                   {creating
                     ? "در حال ثبت…"
-                    : files.length > 0
-                      ? `ثبت محتوا و شروع آپلود (${toPersianDigits(files.length)} فایل)`
-                      : "ثبت محتوا"}
+                    : mode === "existing"
+                      ? `شروع آپلود (${toPersianDigits(files.length)} فایل)`
+                      : files.length > 0
+                        ? `ثبت محتوا و شروع آپلود (${toPersianDigits(files.length)} فایل)`
+                        : "ثبت محتوا"}
                 </Button>
               ) : (
                 <Link

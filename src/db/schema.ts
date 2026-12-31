@@ -66,8 +66,10 @@ export const clients = pgTable("clients", {
   monthlyReels: integer("monthly_reels").notNull().default(0),
   monthlyStories: integer("monthly_stories").notNull().default(0),
   monthlyShoots: integer("monthly_shoots").notNull().default(0),
+  // Shareable upload drop-link token so multiple photographers/editors/client staff can send files without login
+  uploadToken: text("upload_token"),
   createdAt: createdAt(),
-});
+}, (t) => [uniqueIndex("clients_upload_token_idx").on(t.uploadToken)]);
 
 export const users = pgTable(
   "users",
@@ -144,6 +146,8 @@ export const files = pgTable(
     uploadedBy: uuid("uploaded_by").references(() => users.id, {
       onDelete: "set null",
     }),
+    // Display name when uploaded via a shareable guest upload link (no panel login)
+    uploaderName: text("uploader_name"),
     contentId: uuid("content_id").references(() => contents.id, { onDelete: "set null" }),
     kind: fileKindEnum("kind").notNull().default("other"),
     // Edit number within a content item: 1 for the first cut, 2 after changes…
@@ -211,6 +215,8 @@ export const contents = pgTable(
     notes: text("notes"),
     // Unguessable public review link so the client can watch & approve in one tap from Telegram/Bale
     reviewToken: text("review_token"),
+    // Unguessable public upload link so multiple team members/freelancers can drop files into this content
+    uploadToken: text("upload_token"),
     productId: uuid("product_id").references((): AnyPgColumn => clientProducts.id, { onDelete: "set null" }),
     createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
     createdAt: createdAt(),
@@ -221,6 +227,7 @@ export const contents = pgTable(
     index("contents_stage_idx").on(t.stage),
     index("contents_publish_idx").on(t.publishAt),
     uniqueIndex("contents_review_token_idx").on(t.reviewToken),
+    uniqueIndex("contents_upload_token_idx").on(t.uploadToken),
   ],
 );
 

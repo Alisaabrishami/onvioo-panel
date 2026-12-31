@@ -5,6 +5,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ProgressBar } from "@/components/progress-bar";
 import { Badge, Card, PageHeader } from "@/components/ui";
+import { UploadLinkCard } from "@/components/upload-link-card";
 import { db, schema } from "@/db";
 import { requireTeam } from "@/lib/auth/dal";
 import { formatJalaliDate, startOfJalaliMonth, toPersianDigits } from "@/lib/format";
@@ -12,7 +13,7 @@ import { computeQuotaProgress } from "@/lib/instagram-workflow";
 import { storageConfigured } from "@/lib/storage";
 import { FileList } from "../../files/file-list";
 import { Uploader } from "../../files/uploader";
-import { removePortalUser, updateClient } from "../actions";
+import { createClientUploadLink, disableClientUploadLink, removePortalUser, updateClient } from "../actions";
 import { ClientForm } from "../client-form";
 import { CLIENT_STATUS_LABELS, CLIENT_STATUS_TONES } from "../labels";
 import { PortalUserForm } from "./portal-user-form";
@@ -164,9 +165,15 @@ export default async function ClientPage(props: PageProps<"/clients/[id]">) {
         </div>
         <div className="space-y-6">
           {storageConfigured() && (
-            <Card>
-              <h2 className="mb-3 font-semibold">آپلود برای {client.name}</h2>
+            <Card className="space-y-4">
+              <h2 className="font-semibold">آپلود برای {client.name}</h2>
               <Uploader fixedClientId={client.id} />
+              <UploadLinkCard
+                initialToken={client.uploadToken}
+                description="این لینک را برای فیلم‌بردارها، عکاس‌ها یا کارفرما بفرستید تا مستقیم در پوشه همین پروژه آپلود کنند"
+                onCreate={createClientUploadLink.bind(null, client.id)}
+                onDisable={disableClientUploadLink.bind(null, client.id)}
+              />
             </Card>
           )}
           <Card>

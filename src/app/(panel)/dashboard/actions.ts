@@ -1,11 +1,37 @@
 "use server";
 
+import { and, desc, eq, ne } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import * as z from "zod";
 import { db, schema } from "@/db";
 import { audit } from "@/lib/audit";
 import { requireTeam } from "@/lib/auth/dal";
+import { isUuid } from "@/lib/data";
 import { defaultContentTitle } from "@/lib/upload-helpers";
+
+export type ProjectContentOption = {
+  id: string;
+  title: string;
+  type: schema.ContentType;
+  stage: schema.ContentStage;
+};
+
+// Lists active contents of a project so multiple team members can upload into an existing reel/story
+export async function listProjectContents(clientId: string): Promise<ProjectContentOption[]> {
+  await requireTeam();
+  if (!isUuid(clientId)) return [];
+  return db
+    .select({
+      id: schema.contents.id,
+      title: schema.contents.title,
+      type: schema.contents.type,
+      stage: schema.contents.stage,
+    })
+    .from(schema.contents)
+    .where(and(eq(schema.contents.clientId, clientId), ne(schema.contents.stage, "published")))
+    .orderBy(desc(schema.contents.updatedAt))
+    .limit(40);
+}
 
 const quickSchema = z.object({
   clientId: z.uuid({ error: "مشتری / پروژه را انتخاب کنید" }),
