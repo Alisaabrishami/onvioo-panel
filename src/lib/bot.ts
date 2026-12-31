@@ -30,6 +30,13 @@ function devMode() {
   return process.env.BOT_DRIVER === "log" || process.env.NOTIFY_DRIVER === "log";
 }
 
+function apiBase(platform: ChatPlatform): string {
+  if (platform === "telegram" && process.env.TELEGRAM_API_BASE) {
+    return process.env.TELEGRAM_API_BASE.replace(/\/$/, "");
+  }
+  return PLATFORMS[platform].base;
+}
+
 export async function botApi<T = unknown>(platform: ChatPlatform, method: string, body: Record<string, unknown> = {}): Promise<T> {
   if (devMode()) {
     console.info(`[bot:${platform}] ${method} ${JSON.stringify(body)}`);
@@ -37,7 +44,7 @@ export async function botApi<T = unknown>(platform: ChatPlatform, method: string
   }
   const token = process.env[PLATFORMS[platform].token];
   if (!token) throw new BotApiError(`${platform} bot token is not set`);
-  const res = await fetch(`${PLATFORMS[platform].base}/bot${token}/${method}`, {
+  const res = await fetch(`${apiBase(platform)}/bot${token}/${method}`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
@@ -161,4 +168,27 @@ export function deepLink(platform: ChatPlatform, username: string, code: string)
 export function webhookUrl(platform: ChatPlatform): string | null {
   const secret = process.env.BOT_WEBHOOK_SECRET;
   return secret ? appLink(`/api/bot/${platform}?secret=${encodeURIComponent(secret)}`) : null;
+}
+
+const MAX_BOT_FILE_BYTES = 20 * 1024 * 1024;
+
+// Downloads a voice/audio message sent by a client to the Telegram or Bale bot
+export async function downloadBotFile(
+  platform: ChatPlatform,
+  fileId: string,
+): Promise<{ buffer: Buffer; ext: string } | null> {
+  if (devMode()) return null;
+  const token = process.env[PLATFORMS[platform].token];
+  if (!token) return null;
+  const info = await botApi<{ file_path?: string; file_size?: number }>(platform, "getFile", { file_id: fileId });
+  if (!info.file_path || (info.file_size && info.file_size > MAX_BOT_FILE_BYTES)) return null;
+  const res = await fetch(`${apiBase(platform)}/file/bot${token}/${info.file_path}`, {
+    signal: AbortSignal.timeout(30_000),
+  });
+  if (!res.ok) return null;
+  const buffer = Buffer.from(await res.arrayBuffer());
+  if (buffer.byteLength === 0 || buffer.byteLength > MAX_BOT_FILE_BYTES) return null;
+  const dot = info.file_path.lastIndexOf(".");
+  const ext = dot >= 0 ? info.file_path.slice(dot + 1).toLowerCase().replace(/[^a-z0-9]/g, "") || "ogg" : "ogg";
+  return { buffer, ext };
 }

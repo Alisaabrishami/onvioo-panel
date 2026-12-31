@@ -6,7 +6,7 @@ import { useRef, useState } from "react";
 import { Select } from "@/components/ui";
 import { formatBytes, toPersianDigits } from "@/lib/format";
 import { putWithProgress } from "@/lib/put-upload";
-import { cn } from "@/lib/utils";
+import { cn, localId } from "@/lib/utils";
 import { completeUpload, startUpload } from "./actions";
 
 type Item = { id: string; name: string; size: number; progress: number; error?: string; done?: boolean };
@@ -35,7 +35,7 @@ export function Uploader({
     setItems((prev) => prev.map((it) => (it.id === id ? { ...it, ...patch } : it)));
 
   async function upload(file: File) {
-    const id = crypto.randomUUID();
+    const id = localId();
     setItems((prev) => [{ id, name: file.name, size: file.size, progress: 0 }, ...prev]);
     const meta = {
       name: file.name,

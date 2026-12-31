@@ -24,7 +24,7 @@ export const POST = authed<RouteContext<"/api/v1/contents/[id]/comments">>(async
   if (client) {
     await notifyTeam({ title: `پیام مشتری روی «${content.title}»`, body: input.body, href: `/content/${content.id}` }, [content.assigneeId]);
     revalidatePath(`/portal/content/${content.id}`);
-  } else if (!internal) {
+  } else if (!internal && content.stage !== "idea") {
     await notifyClient(content.clientId, { title: `نظر جدید روی «${content.title}»`, body: input.body, href: `/portal/content/${content.id}` });
   }
   revalidatePath(`/content/${content.id}`);

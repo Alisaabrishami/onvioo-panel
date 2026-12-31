@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { localId } from "@/lib/utils";
 import { canAccess, homeFor } from "./roles";
 import { generateOtpCode, generateSessionToken, hashOtp, hashToken, safeEqualHex } from "./tokens";
 
@@ -36,5 +37,14 @@ describe("roles", () => {
     expect(canAccess("staff", ["admin"])).toBe(false);
     expect(canAccess("admin", ["admin", "staff"])).toBe(true);
     expect(canAccess("client", ["admin", "staff"])).toBe(false);
+  });
+});
+
+describe("localId", () => {
+  it("generates unique client ids even without crypto.randomUUID", () => {
+    const a = localId();
+    const b = localId();
+    expect(a).not.toBe(b);
+    expect(a.length).toBeGreaterThanOrEqual(12);
   });
 });

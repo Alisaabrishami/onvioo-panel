@@ -3,7 +3,7 @@ import { toLatinDigits, toPersianDigits } from "./format";
 
 // Pure pieces of the Bale/Telegram bot: menus, commands and message text
 
-export type BotCommand = "help" | "tasks" | "today" | "clockin" | "clockout" | "review" | "invoices" | "reports" | "cancel" | "unlink";
+export type BotCommand = "help" | "tasks" | "today" | "clockin" | "clockout" | "review" | "products" | "invoices" | "reports" | "cancel" | "unlink";
 
 export const MENU_LABELS = {
   tasks: "📋 کارهای من",
@@ -11,6 +11,7 @@ export const MENU_LABELS = {
   clockin: "🟢 ورود",
   clockout: "🔴 خروج",
   review: "📝 منتظر تأیید من",
+  products: "🛍 انتخاب محصول استوری",
   invoices: "🧾 فاکتورهای باز",
   reports: "📊 گزارش‌ها",
   help: "راهنما",
@@ -24,6 +25,7 @@ const SLASH: Record<string, BotCommand> = {
   in: "clockin",
   out: "clockout",
   review: "review",
+  products: "products",
   invoices: "invoices",
   reports: "reports",
   cancel: "cancel",
@@ -32,7 +34,7 @@ const SLASH: Record<string, BotCommand> = {
 
 export function menuFor(role: Role): string[][] {
   return role === "client"
-    ? [[MENU_LABELS.review, MENU_LABELS.invoices], [MENU_LABELS.reports, MENU_LABELS.help]]
+    ? [[MENU_LABELS.review, MENU_LABELS.products], [MENU_LABELS.invoices, MENU_LABELS.reports], [MENU_LABELS.help]]
     : [[MENU_LABELS.tasks, MENU_LABELS.today], [MENU_LABELS.clockin, MENU_LABELS.clockout], [MENU_LABELS.help]];
 }
 
@@ -52,7 +54,7 @@ export function parseCommand(text: string): { command: BotCommand; arg: string }
 // The commands a role may use; the rest get a polite "not for you"
 export function allowed(role: Role, command: BotCommand): boolean {
   const team: BotCommand[] = ["tasks", "today", "clockin", "clockout"];
-  const client: BotCommand[] = ["review", "invoices", "reports"];
+  const client: BotCommand[] = ["review", "products", "invoices", "reports"];
   if (team.includes(command)) return role !== "client";
   if (client.includes(command)) return role === "client";
   return true;
@@ -62,7 +64,8 @@ export function helpText(name: string, role: Role): string {
   const lines =
     role === "client"
       ? [
-          `${MENU_LABELS.review}: محتواهایی که منتظر نظر شماست، با دکمه تأیید یا اصلاحیه`,
+          `${MENU_LABELS.review}: محتواهایی که منتظر نظر شماست، با دکمه تأیید یا اصلاحیه (متن یا ویس)`,
+          `${MENU_LABELS.products}: انتخاب محصول برای استوری‌های این هفته`,
           `${MENU_LABELS.invoices}: فاکتورهای پرداخت‌نشده و لینک پرداخت`,
           `${MENU_LABELS.reports}: گزارش‌های ماهانه پیج و کارها`,
         ]

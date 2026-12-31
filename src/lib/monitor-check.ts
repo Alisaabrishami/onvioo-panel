@@ -1,22 +1,52 @@
 import "server-only";
+import { lookup } from "node:dns/promises";
 import { connect } from "node:tls";
 import { and, desc, eq, inArray, lt } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { formatJalaliDateTime } from "./format";
-import { type CheckResult, daysUntil, describeError, transition } from "./monitor";
+import { type CheckResult, daysUntil, describeError, isPrivateIp, normalizeUrl, shouldRefreshSsl, transition } from "./monitor";
 import { notifyTeam } from "./notify";
 
 const TIMEOUT_MS = 15_000;
+const MAX_REDIRECTS = 5;
+
+async function assertPublicUrl(rawUrl: string): Promise<URL> {
+  const normalized = normalizeUrl(rawUrl);
+  if (!normalized) throw new Error("آدرس مجاز نیست");
+  const u = new URL(normalized);
+  const host = u.hostname.replace(/^\[|\]$/g, "");
+  if (isPrivateIp(host)) throw new Error("آدرس داخلی مجاز نیست");
+  const records = await lookup(host, { all: true });
+  if (records.length === 0 || records.some((r) => isPrivateIp(r.address))) {
+    throw new Error("آدرس داخلی مجاز نیست");
+  }
+  return u;
+}
 
 export async function checkUrl(url: string, keyword: string | null): Promise<CheckResult> {
   const started = performance.now();
   try {
-    const res = await fetch(url, {
-      redirect: "follow",
-      headers: { "user-agent": "OnviooMonitor/1.0 (+uptime check)", accept: "text/html,*/*" },
-      signal: AbortSignal.timeout(TIMEOUT_MS),
-      cache: "no-store",
-    });
+    let current = (await assertPublicUrl(url)).toString();
+    let res: Response | null = null;
+    for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+      res = await fetch(current, {
+        redirect: "manual",
+        headers: { "user-agent": "OnviooMonitor/1.0 (+uptime check)", accept: "text/html,*/*" },
+        signal: AbortSignal.timeout(TIMEOUT_MS),
+        cache: "no-store",
+      });
+      if (res.status >= 300 && res.status < 400) {
+        const loc = res.headers.get("location");
+        await res.body?.cancel().catch(() => {});
+        if (!loc) break;
+        if (hop === MAX_REDIRECTS) return { ok: false, status: res.status, ms: Math.round(performance.now() - started), error: "ریدایرکت بیش از حد" };
+        const nextUrl = new URL(loc, current).toString();
+        current = (await assertPublicUrl(nextUrl)).toString();
+        continue;
+      }
+      break;
+    }
+    if (!res) return { ok: false, status: null, ms: null, error: "پاسخی دریافت نشد" };
     const body = keyword ? await res.text() : (await res.arrayBuffer(), "");
     const ms = Math.round(performance.now() - started);
     if (res.status >= 400) return { ok: false, status: res.status, ms, error: `خطای ${res.status}` };
@@ -28,9 +58,14 @@ export async function checkUrl(url: string, keyword: string | null): Promise<Che
 }
 
 // Expiry date of the certificate the site presents, or null when it can't be read
-export function sslExpiry(url: string): Promise<Date | null> {
-  const u = new URL(url);
-  if (u.protocol !== "https:") return Promise.resolve(null);
+export async function sslExpiry(url: string): Promise<Date | null> {
+  let u: URL;
+  try {
+    u = await assertPublicUrl(url);
+  } catch {
+    return null;
+  }
+  if (u.protocol !== "https:") return null;
   return new Promise((resolve) => {
     const socket = connect({ host: u.hostname, port: Number(u.port || 443), servername: u.hostname, rejectUnauthorized: false, timeout: 10_000 }, () => {
       const cert = socket.getPeerCertificate();
@@ -59,8 +94,7 @@ async function runOne(m: Monitor, clientName: string) {
     .limit(2);
   const change = transition(m.up, recent);
   const patch: Partial<Monitor> = { lastCheckedAt: now, lastMs: result.ms };
-  // Certificates change rarely; read once an hour
-  if (!m.lastCheckedAt || now.getTime() - m.lastCheckedAt.getTime() > 3600_000 || !m.sslExpiresAt) {
+  if (shouldRefreshSsl(m.lastCheckedAt, m.sslExpiresAt, now)) {
     const exp = await sslExpiry(m.url);
     if (exp) patch.sslExpiresAt = exp;
   }

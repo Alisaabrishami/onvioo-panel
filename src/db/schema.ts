@@ -62,6 +62,10 @@ export const clients = pgTable("clients", {
   phone: text("phone"),
   status: clientStatusEnum("status").notNull().default("active"),
   notes: text("notes"),
+  // Monthly package targets for Instagram production tracking
+  monthlyReels: integer("monthly_reels").notNull().default(0),
+  monthlyStories: integer("monthly_stories").notNull().default(0),
+  monthlyShoots: integer("monthly_shoots").notNull().default(0),
   createdAt: createdAt(),
 });
 
@@ -151,15 +155,19 @@ export const files = pgTable(
   (t) => [index("files_client_idx").on(t.clientId), index("files_content_idx").on(t.contentId), index("files_ticket_message_idx").on(t.ticketMessageId)],
 );
 
-export const auditLog = pgTable("audit_log", {
-  id: uuid("id").primaryKey().defaultRandom(),
-  userId: uuid("user_id").references(() => users.id, { onDelete: "set null" }),
-  action: text("action").notNull(),
-  entity: text("entity").notNull(),
-  entityId: text("entity_id"),
-  data: jsonb("data"),
-  createdAt: createdAt(),
-});
+export const auditLog = pgTable(
+  "audit_log",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id").references(() => users.id, { onDelete: "set null" }),
+    action: text("action").notNull(),
+    entity: text("entity").notNull(),
+    entityId: text("entity_id"),
+    data: jsonb("data"),
+    createdAt: createdAt(),
+  },
+  (t) => [index("audit_log_action_entity_idx").on(t.action, t.entityId, t.createdAt)],
+);
 
 export const shoots = pgTable(
   "shoots",
@@ -201,6 +209,9 @@ export const contents = pgTable(
     caption: text("caption"),
     hashtags: text("hashtags"),
     notes: text("notes"),
+    // Unguessable public review link so the client can watch & approve in one tap from Telegram/Bale
+    reviewToken: text("review_token"),
+    productId: uuid("product_id").references((): AnyPgColumn => clientProducts.id, { onDelete: "set null" }),
     createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
     createdAt: createdAt(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
@@ -209,6 +220,7 @@ export const contents = pgTable(
     index("contents_client_idx").on(t.clientId),
     index("contents_stage_idx").on(t.stage),
     index("contents_publish_idx").on(t.publishAt),
+    uniqueIndex("contents_review_token_idx").on(t.reviewToken),
   ],
 );
 
@@ -223,8 +235,13 @@ export const contentComments = pgTable(
     body: text("body").notNull(),
     // Second of the video the comment points at, when it is about a moment
     timecode: integer("timecode"),
+    // Optional voice note recorded directly in the player or sent via Telegram/Bale bot
+    voiceFileId: uuid("voice_file_id").references((): AnyPgColumn => files.id, { onDelete: "set null" }),
     // Team-only notes the client never sees in the portal
     internal: boolean("internal").notNull().default(false),
+    // Editors tick off each note/voice once addressed so nothing gets missed
+    resolvedAt: timestamp("resolved_at", { withTimezone: true }),
+    resolvedBy: uuid("resolved_by").references(() => users.id, { onDelete: "set null" }),
     createdAt: createdAt(),
   },
   (t) => [index("comments_content_idx").on(t.contentId)],
@@ -977,3 +994,70 @@ export const monthlyReports = pgTable(
   },
   (t) => [uniqueIndex("monthly_reports_client_period_idx").on(t.clientId, t.period)],
 );
+
+// ---------- Instagram Pro Workflow: 3-person review, product catalog, security vault ----------
+
+export const reviewDecisionEnum = pgEnum("review_decision", ["approved", "changes"]);
+export type ReviewDecision = (typeof reviewDecisionEnum.enumValues)[number];
+
+// One team reviewer's vote during internal_review; reaching quorum auto-sends to client_review
+export const contentReviews = pgTable(
+  "content_reviews",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    contentId: uuid("content_id")
+      .notNull()
+      .references(() => contents.id, { onDelete: "cascade" }),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    decision: reviewDecisionEnum("decision").notNull(),
+    note: text("note"),
+    createdAt: createdAt(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("content_reviews_content_user_idx").on(t.contentId, t.userId),
+    index("content_reviews_content_idx").on(t.contentId),
+  ],
+);
+
+// Products/services a client wants promoted in stories and reels
+export const clientProducts = pgTable(
+  "client_products",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    clientId: uuid("client_id")
+      .notNull()
+      .references(() => clients.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    description: text("description"),
+    price: text("price"),
+    // 1 = normal, 2 = important, 3 = urgent/featured
+    priority: integer("priority").notNull().default(2),
+    active: boolean("active").notNull().default(true),
+    // Ticked by the client or team to queue this product for upcoming stories
+    storyRequested: boolean("story_requested").notNull().default(false),
+    storyNote: text("story_note"),
+    storyRequestedAt: timestamp("story_requested_at", { withTimezone: true }),
+    lastPromotedAt: timestamp("last_promoted_at", { withTimezone: true }),
+    createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("client_products_client_idx").on(t.clientId, t.active)],
+);
+
+// Encrypted Instagram page security details and checklist per client
+export const clientVaults = pgTable("client_vaults", {
+  clientId: uuid("client_id")
+    .primaryKey()
+    .references(() => clients.id, { onDelete: "cascade" }),
+  // AES-256-GCM sealed JSON (secret-box.ts); never plaintext in the database
+  sealed: text("sealed"),
+  // One line per security check; leading "x " marks it done
+  checklist: text("checklist"),
+  passwordUpdatedOn: date("password_updated_on"),
+  updatedBy: uuid("updated_by").references(() => users.id, { onDelete: "set null" }),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});

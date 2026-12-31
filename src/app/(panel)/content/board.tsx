@@ -22,6 +22,8 @@ export type BoardItem = {
   publishAt: Date | null;
   comments: number;
   late: boolean;
+  approvedReviews?: number;
+  requiredReviews?: number;
 };
 
 // Cards take the pastel of their stage; ideas and published work stay on glass
@@ -139,6 +141,11 @@ export function Board({ items }: { items: BoardItem[] }) {
                         <span className={cn("rounded-full px-2 py-0.5 font-semibold", tone ? "bg-white/60" : "bg-muted text-muted-foreground")}>
                           {TYPE_LABELS[it.type]}
                         </span>
+                        {stage === "internal_review" && it.requiredReviews && (
+                          <span className="rounded-full bg-white/75 px-2 py-0.5 font-semibold text-ink">
+                            داوری {toPersianDigits(it.approvedReviews ?? 0)}/{toPersianDigits(it.requiredReviews)}
+                          </span>
+                        )}
                         {late && (
                           <span className="animate-pop rounded-full bg-ink px-2 py-0.5 font-semibold text-white">عقب افتاده</span>
                         )}

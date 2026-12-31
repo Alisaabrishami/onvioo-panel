@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { followUpState, pipelineStats } from "./crm";
 import { invoiceTotals, isOverdue, readItems } from "./invoice";
-import { normalizeUrl, transition, uptime } from "./monitor";
+import { isPrivateIp, normalizeUrl, shouldRefreshSsl, transition, uptime } from "./monitor";
 
 describe("invoice", () => {
   it("applies discount before VAT", () => {
@@ -46,10 +46,26 @@ describe("crm", () => {
 });
 
 describe("monitor", () => {
-  it("normalizes urls", () => {
+  it("normalizes public urls and rejects internal/private targets", () => {
     expect(normalizeUrl("cafe-sample.ir")).toBe("https://cafe-sample.ir/");
     expect(normalizeUrl("http://a.ir/x")).toBe("http://a.ir/x");
     expect(normalizeUrl("not a site")).toBeNull();
+    expect(normalizeUrl("http://127.0.0.1:3000")).toBeNull();
+    expect(normalizeUrl("http://169.254.169.254/latest/meta-data")).toBeNull();
+    expect(normalizeUrl("http://10.0.0.5")).toBeNull();
+    expect(normalizeUrl("http://192.168.1.1")).toBeNull();
+    expect(normalizeUrl("http://[::1]:3000")).toBeNull();
+    expect(normalizeUrl("http://db.internal")).toBeNull();
+    expect(normalizeUrl("ftp://example.com")).toBeNull();
+    expect(isPrivateIp("::ffff:127.0.0.1")).toBe(true);
+    expect(isPrivateIp("8.8.8.8")).toBe(false);
+  });
+  it("refreshes ssl once per hour even when cron runs every 5 minutes", () => {
+    const expiry = new Date("2026-12-01T00:00:00Z");
+    expect(shouldRefreshSsl(null, expiry, new Date("2026-10-19T10:05:00Z"))).toBe(true);
+    expect(shouldRefreshSsl(new Date("2026-10-19T10:00:00Z"), null, new Date("2026-10-19T10:05:00Z"))).toBe(true);
+    expect(shouldRefreshSsl(new Date("2026-10-19T10:00:00Z"), expiry, new Date("2026-10-19T10:05:00Z"))).toBe(false);
+    expect(shouldRefreshSsl(new Date("2026-10-19T10:55:00Z"), expiry, new Date("2026-10-19T11:00:00Z"))).toBe(true);
   });
   it("needs two failures to call a site down", () => {
     expect(transition(true, [{ ok: false }, { ok: true }])).toBeNull();
