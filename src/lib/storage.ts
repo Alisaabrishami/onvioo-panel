@@ -273,6 +273,30 @@ export async function abortLocalMultipart(uploadId: string): Promise<void> {
   await rm(chunkDir(uploadId), { recursive: true, force: true }).catch(() => {});
 }
 
+// Deletes abandoned local upload chunks older than maxAgeHours so VPS disk never fills up
+export async function pruneStaleLocalChunks(maxAgeHours = 48): Promise<number> {
+  const root = path.join(localRoot(), ".chunks");
+  let entries: string[];
+  try {
+    entries = await readdir(root);
+  } catch {
+    return 0;
+  }
+  const cutoff = Date.now() - maxAgeHours * 3600_000;
+  let removed = 0;
+  for (const name of entries) {
+    const dir = path.join(root, name);
+    try {
+      const info = await stat(dir);
+      if (info.mtimeMs < cutoff) {
+        await rm(dir, { recursive: true, force: true });
+        removed++;
+      }
+    } catch {}
+  }
+  return removed;
+}
+
 // ---------- Object stat / read / write (transparently supports S3 & local) ----------
 
 export async function storedSize(key: string): Promise<number | null> {

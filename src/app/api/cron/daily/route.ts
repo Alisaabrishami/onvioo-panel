@@ -9,6 +9,7 @@ import { invoiceLabel } from "@/lib/invoices-data";
 import { pruneChecks } from "@/lib/monitor-check";
 import { notifyClient, notifyTeam, notifyUsers } from "@/lib/notify";
 import { appUrl } from "@/lib/payment";
+import { pruneStaleLocalChunks } from "@/lib/storage";
 import { sendToUsers } from "@/lib/bot";
 import { todayDigest } from "@/lib/bot-handler";
 import { onLeaveToday } from "@/lib/team-data";
@@ -79,12 +80,13 @@ export async function POST(request: Request) {
   const managerDigests = await sendFollowUpDigests(now);
 
   await pruneChecks();
-  // Clean up expired sessions, OTP codes, bot link codes, and abandoned Excel import drafts
+  // Clean up expired sessions, OTP codes, bot link codes, abandoned Excel drafts, and stale upload chunks
   await Promise.all([
     db.delete(schema.sessions).where(lt(schema.sessions.expiresAt, now)),
     db.delete(schema.otpCodes).where(lt(schema.otpCodes.createdAt, new Date(now.getTime() - 24 * 3600_000))),
     db.delete(schema.chatLinkCodes).where(lt(schema.chatLinkCodes.expiresAt, now)),
     db.delete(schema.importBatches).where(and(isNull(schema.importBatches.confirmedAt), lt(schema.importBatches.createdAt, new Date(now.getTime() - 7 * 86400_000)))),
+    pruneStaleLocalChunks(48),
   ]);
   return Response.json({ reminders: due.length, followUps: leads.length, domains: domains.length, digests: planned.length, managerDigests });
 }

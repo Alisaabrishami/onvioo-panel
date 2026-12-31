@@ -1,8 +1,9 @@
 name: Deploy
 
-# Builds the panel image here (the server in Iran can't reach Docker Hub or npm reliably),
-# copies it to the server over SSH and restarts the stack. One-time server setup and the
-# secrets this needs are described in deploy/README.md.
+# Onest-style fast delta deploy:
+# Builds inside Alpine Docker on GitHub (so native modules like argon2 match Alpine musl),
+# extracts only the built app artifacts, rsyncs ONLY changed files over SSH (with resume & retries),
+# and wraps them on the server in the cached runtime-base image in seconds.
 on:
   push:
     branches: [main]
@@ -15,18 +16,31 @@ concurrency:
 jobs:
   deploy:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 
-      - name: Build image
+      - name: Build & extract Alpine app files
         run: |
+          BUILD_TIME=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          echo "BUILD_TIME=$BUILD_TIME" >> "$GITHUB_ENV"
           docker build \
+            --target build \
             --build-arg BUILD_SHA=${{ github.sha }} \
-            --build-arg BUILD_TIME=$(date -u +%Y-%m-%dT%H:%M:%SZ) \
-            -t onvioo-panel:${{ github.sha }} .
-          docker save onvioo-panel:${{ github.sha }} | gzip -1 > image.tar.gz
-          ls -lh image.tar.gz
+            --build-arg BUILD_TIME="$BUILD_TIME" \
+            -t onvioo-build .
+          mkdir -p out/standalone out/static out/public out/src/db out/src/lib
+          cid=$(docker create onvioo-build)
+          docker cp "$cid:/app/.next/standalone/." out/standalone/
+          docker cp "$cid:/app/.next/static/." out/static/
+          docker cp "$cid:/app/public/." out/public/
+          docker rm "$cid"
+          cp -r drizzle scripts out/
+          cp package.json out/
+          cp src/db/schema.ts out/src/db/
+          cp src/lib/format.ts out/src/lib/
+          cp deploy/Dockerfile.prebuilt out/Dockerfile.prebuilt
+          du -sh out out/standalone out/static
 
       - name: SSH setup
         env:
@@ -38,29 +52,30 @@ jobs:
           printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
           chmod 600 ~/.ssh/id_ed25519 ~/.ssh/known_hosts
 
-      - name: Upload
+      - name: Sync changed app files (rsync with resume)
         env:
           HOST: ${{ secrets.SERVER_HOST }}
           PORT: ${{ secrets.SERVER_PORT || '22' }}
         run: |
-          mkdir bundle
-          cp deploy/docker-compose.prod.yml bundle/docker-compose.yml
-          cp deploy/Caddyfile deploy/*.sh bundle/
-          cp .env.example bundle/env.example
-          mv image.tar.gz bundle/
-          # Use rsync with partial/resume and retries so slow or flaky international links never stall the upload
+          mkdir -p stack
+          cp deploy/docker-compose.prod.yml stack/docker-compose.yml
+          cp deploy/Caddyfile deploy/*.sh stack/
+          cp .env.example stack/env.example
+          SSH_CMD="ssh -p $PORT -o ServerAliveInterval=20 -o ServerAliveCountMax=3"
+          $SSH_CMD deploy@"$HOST" "mkdir -p /opt/onvioo/app-build"
           for try in 1 2 3 4 5 6; do
-            timeout 600 rsync -rlz --partial --inplace --timeout=60 -e "ssh -p $PORT -o ServerAliveInterval=20 -o ServerAliveCountMax=3" bundle/ deploy@"$HOST":/opt/onvioo/ && break
+            timeout 600 rsync -rlz --delete --partial --timeout=60 -e "$SSH_CMD" out/ deploy@"$HOST":/opt/onvioo/app-build/ && break
             [ "$try" = 6 ] && exit 1
-            echo "Transfer interrupted; resuming from where it stopped (try $((try + 1)))"
+            echo "App sync interrupted; resuming (try $((try + 1)))"
             sleep 5
           done
+          rsync -rlz --timeout=60 -e "$SSH_CMD" stack/ deploy@"$HOST":/opt/onvioo/
 
-      - name: Restart on server
+      - name: Build thin image & restart on server
         env:
           HOST: ${{ secrets.SERVER_HOST }}
           PORT: ${{ secrets.SERVER_PORT || '22' }}
-        run: ssh -p "$PORT" deploy@"$HOST" "bash /opt/onvioo/remote-deploy.sh ${{ github.sha }}"
+        run: ssh -p "$PORT" deploy@"$HOST" "bash /opt/onvioo/remote-deploy.sh ${{ github.sha }} $BUILD_TIME"
 
       - name: Health check
         env:
