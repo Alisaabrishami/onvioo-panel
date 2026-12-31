@@ -24,6 +24,11 @@ services:
     environment:
       DATABASE_URL: postgres://onvioo:${POSTGRES_PASSWORD}@db:5432/onvioo
     working_dir: /tools
+    volumes:
+      - ./current/drizzle:/tools/drizzle:ro
+      - ./current/scripts:/tools/scripts:ro
+      - ./current/package.json:/tools/package.json:ro
+      - ./current/src:/tools/src:ro
     command: ["node", "node_modules/tsx/dist/cli.mjs", "scripts/migrate.mts"]
 
   app:
@@ -32,14 +37,21 @@ services:
     depends_on:
       migrate:
         condition: service_completed_successfully
-    env_file: .env
+    env_file:
+      - .env
+      - .build.env
     environment:
       DATABASE_URL: postgres://onvioo:${POSTGRES_PASSWORD}@db:5432/onvioo
     # Only reachable from the server itself (Caddy and the cron jobs)
     ports:
       - "127.0.0.1:3000:3000"
     volumes:
+      - ./current/standalone:/app:ro
+      - ./current/static:/app/.next/static:ro
+      - ./current/public:/app/public:ro
       - uploads:/app/uploads
+    tmpfs:
+      - /app/.next/cache:mode=1777,size=256m
 
   caddy:
     image: caddy:2-alpine

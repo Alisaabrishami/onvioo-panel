@@ -1,9 +1,9 @@
 name: Deploy
 
-# Onest-style fast delta deploy:
+# Zero-build delta deploy (fast over Iran SSH, zero Docker Hub dependency on server):
 # Builds inside Alpine Docker on GitHub (so native modules like argon2 match Alpine musl),
-# extracts only the built app artifacts, rsyncs ONLY changed files over SSH (with resume & retries),
-# and wraps them on the server in the cached runtime-base image in seconds.
+# extracts the built app artifacts, rsyncs ONLY changed files over SSH (with resume & retries),
+# and atomically swaps the bind-mounted release on the server in seconds (no server docker build).
 on:
   push:
     branches: [main]
@@ -35,11 +35,12 @@ jobs:
           docker cp "$cid:/app/.next/static/." out/static/
           docker cp "$cid:/app/public/." out/public/
           docker rm "$cid"
+          # Mountpoint dirs inside read-only /app bind mount
+          mkdir -p out/standalone/.next/static out/standalone/.next/cache out/standalone/public out/standalone/uploads
           cp -r drizzle scripts out/
           cp package.json out/
           cp src/db/schema.ts out/src/db/
           cp src/lib/format.ts out/src/lib/
-          cp deploy/Dockerfile.prebuilt out/Dockerfile.prebuilt
           du -sh out out/standalone out/static
 
       - name: SSH setup
@@ -61,32 +62,35 @@ jobs:
           cp deploy/docker-compose.prod.yml stack/docker-compose.yml
           cp deploy/Caddyfile deploy/*.sh stack/
           cp .env.example stack/env.example
-          SSH_CMD="ssh -p $PORT -o ServerAliveInterval=20 -o ServerAliveCountMax=3"
+          SSH_CMD="ssh -p $PORT -o ConnectTimeout=30 -o ServerAliveInterval=20 -o ServerAliveCountMax=3"
           $SSH_CMD deploy@"$HOST" "mkdir -p /opt/onvioo/app-build"
           for try in 1 2 3 4 5 6; do
-            timeout 600 rsync -rlz --delete --partial --timeout=60 -e "$SSH_CMD" out/ deploy@"$HOST":/opt/onvioo/app-build/ && break
+            timeout 600 rsync -rlpz --chmod=a+rX --delete --partial --timeout=60 -e "$SSH_CMD" out/ deploy@"$HOST":/opt/onvioo/app-build/ && break
             [ "$try" = 6 ] && exit 1
             echo "App sync interrupted; resuming (try $((try + 1)))"
             sleep 5
           done
           rsync -rlz --timeout=60 -e "$SSH_CMD" stack/ deploy@"$HOST":/opt/onvioo/
 
-      - name: Build thin image & restart on server
+      - name: Activate release & restart on server
         env:
           HOST: ${{ secrets.SERVER_HOST }}
           PORT: ${{ secrets.SERVER_PORT || '22' }}
-        run: ssh -p "$PORT" deploy@"$HOST" "bash /opt/onvioo/remote-deploy.sh ${{ github.sha }} $BUILD_TIME"
+        run: |
+          ssh -p "$PORT" -o ConnectTimeout=30 -o ServerAliveInterval=20 -o ServerAliveCountMax=3 \
+            deploy@"$HOST" "bash /opt/onvioo/remote-deploy.sh ${{ github.sha }} $BUILD_TIME"
 
       - name: Health check
         env:
           HOST: ${{ secrets.SERVER_HOST }}
           PORT: ${{ secrets.SERVER_PORT || '22' }}
         run: |
+          SSH_CMD="ssh -p $PORT -o ConnectTimeout=30 -o ServerAliveInterval=20 -o ServerAliveCountMax=3"
           for i in $(seq 1 20); do
-            if ssh -p "$PORT" deploy@"$HOST" "curl -fsS -o /dev/null http://127.0.0.1:3000/login"; then
+            if $SSH_CMD deploy@"$HOST" "curl -fsS -o /dev/null http://127.0.0.1:3000/login"; then
               echo "Panel is up"; exit 0
             fi
             sleep 5
           done
-          ssh -p "$PORT" deploy@"$HOST" "cd /opt/onvioo && docker compose logs --tail 80 app migrate"
+          $SSH_CMD deploy@"$HOST" "cd /opt/onvioo && docker compose logs --tail 80 app migrate"
           exit 1
