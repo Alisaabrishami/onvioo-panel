@@ -9,6 +9,7 @@ import type { Role } from "@/db/schema";
 import { logout } from "@/app/login/actions";
 import { ROLE_LABELS } from "@/lib/auth/roles";
 import { ThemeToggle } from "@/components/theme-toggle";
+import { VersionButton } from "@/components/app-update";
 import { cn } from "@/lib/utils";
 
 type Item = { href: string; label: string; icon: LucideIcon; roles: readonly Role[] };
@@ -210,24 +211,27 @@ export function PanelNav({ role, unread }: { role: Role; unread: number }) {
 
 export function UserMenu({ name, role }: { name: string; role: Role }) {
   return (
-    <div className="m-3 hidden items-center gap-1 rounded-3xl bg-muted p-2 md:flex">
-      <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-lilac text-sm font-bold text-ink">
-        {name.trim().charAt(0)}
-      </span>
-      <Link href="/account" title="حساب من" className="min-w-0 flex-1 rounded-2xl px-1 transition-colors hover:text-primary">
-        <p className="truncate text-sm font-medium">{name}</p>
-        <p className="text-xs text-muted-foreground">{ROLE_LABELS[role]}</p>
-      </Link>
-      <ThemeToggle />
-      <form action={logout}>
-        <button
-          type="submit"
-          title="خروج"
-          className="flex size-9 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-danger"
-        >
-          <LogOut className="size-4" />
-        </button>
-      </form>
+    <div className="m-3 hidden flex-col gap-1.5 md:flex">
+      <div className="flex items-center gap-1 rounded-3xl bg-muted p-2">
+        <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-lilac text-sm font-bold text-ink">
+          {name.trim().charAt(0)}
+        </span>
+        <Link href="/account" title="حساب من" className="min-w-0 flex-1 rounded-2xl px-1 transition-colors hover:text-primary">
+          <p className="truncate text-sm font-medium">{name}</p>
+          <p className="text-xs text-muted-foreground">{ROLE_LABELS[role]}</p>
+        </Link>
+        <ThemeToggle />
+        <form action={logout}>
+          <button
+            type="submit"
+            title="خروج"
+            className="flex size-9 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-danger"
+          >
+            <LogOut className="size-4" />
+          </button>
+        </form>
+      </div>
+      <VersionButton />
     </div>
   );
 }
