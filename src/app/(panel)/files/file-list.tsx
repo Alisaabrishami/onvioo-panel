@@ -1,5 +1,5 @@
 import { and, desc, eq, notExists } from "drizzle-orm";
-import { Download, FileVideo, File as FileIcon } from "lucide-react";
+import { Download, File as FileIcon, FileVideo, Link2 } from "lucide-react";
 import Link from "next/link";
 import { EmptyState } from "@/components/ui";
 import { db, schema } from "@/db";
@@ -16,6 +16,7 @@ export async function FileList({ clientId, limit = 100 }: { clientId?: string; l
       clientId: schema.clients.id,
       clientName: schema.clients.name,
       uploader: schema.users.name,
+      uploaderName: schema.files.uploaderName,
     })
     .from(schema.files)
     .leftJoin(schema.clients, eq(schema.clients.id, schema.files.clientId))
@@ -32,14 +33,23 @@ export async function FileList({ clientId, limit = 100 }: { clientId?: string; l
     <ul className="divide-y divide-border">
       {rows.map((f) => {
         const Icon = f.mime.startsWith("video/") ? FileVideo : FileIcon;
+        const uploaderLabel = f.uploader || f.uploaderName;
+        const isGuest = !f.uploader && Boolean(f.uploaderName);
         return (
           <li key={f.id} className="flex items-center gap-3 py-3">
             <Icon className="size-5 shrink-0 text-muted-foreground" />
             <div className="min-w-0 flex-1">
               <p className="truncate text-sm font-medium">{f.name}</p>
-              <p className="text-xs text-muted-foreground">
-                {formatBytes(f.size)} · {formatJalaliDateTime(f.createdAt)}
-                {f.uploader && ` · ${f.uploader}`}
+              <p className="flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
+                <span>
+                  {formatBytes(f.size)} · {formatJalaliDateTime(f.createdAt)}
+                </span>
+                {uploaderLabel && (
+                  <span className="inline-flex items-center gap-1">
+                    · {isGuest && <Link2 className="size-3 text-primary" />}
+                    {uploaderLabel}
+                  </span>
+                )}
                 {!clientId && f.clientId && (
                   <>
                     {" · "}

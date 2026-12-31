@@ -1,19 +1,20 @@
 import { and, asc, desc, eq } from "drizzle-orm";
-import { Download, FileVideo, File as FileIcon, Trash2, Wand2 } from "lucide-react";
+import { Trash2 } from "lucide-react";
 import type { Metadata } from "next";
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Badge, Card, PageHeader } from "@/components/ui";
+import { UploadLinkCard } from "@/components/upload-link-card";
 import { db, schema } from "@/db";
 import { requireTeam } from "@/lib/auth/dal";
 import { STAGE_LABELS, STAGE_TONES, TYPE_LABELS } from "@/lib/content";
 import { clientOptions, isUuid, shootOptions, teamOptions } from "@/lib/data";
-import { formatBytes, formatJalaliDateTime, jalaliInputValue, toPersianDigits } from "@/lib/format";
+import { formatJalaliDateTime, jalaliInputValue, toPersianDigits } from "@/lib/format";
 import { getSetting } from "@/lib/settings";
 import { storageConfigured } from "@/lib/storage";
 import { Uploader } from "../../files/uploader";
-import { deleteContent, updateContent } from "../actions";
+import { createContentUploadLink, deleteContent, disableContentUploadLink, updateContent } from "../actions";
 import { ContentForm } from "../content-form";
+import { ContentFilesList } from "./content-files-list";
 import { TeamVideoWorkspace } from "./content-review-client";
 import { InternalReviewPanel } from "./internal-review-panel";
 import { StagePicker } from "./stage-picker";
@@ -50,6 +51,7 @@ export default async function ContentDetailPage(props: PageProps<"/content/[id]"
         version: schema.files.version,
         createdAt: schema.files.createdAt,
         uploader: schema.users.name,
+        uploaderName: schema.files.uploaderName,
       })
       .from(schema.files)
       .leftJoin(schema.users, eq(schema.users.id, schema.files.uploadedBy))
@@ -133,6 +135,18 @@ export default async function ContentDetailPage(props: PageProps<"/content/[id]"
     isClient: m.role === "client" || m.author === null,
   }));
 
+  const fileItems = files.map((f) => ({
+    id: f.id,
+    name: f.name,
+    size: f.size,
+    mime: f.mime,
+    kind: f.kind,
+    version: f.version,
+    createdAt: f.createdAt.toISOString(),
+    uploaderLabel: f.uploader || f.uploaderName || null,
+    isGuestUpload: !f.uploader && Boolean(f.uploaderName),
+  }));
+
   const filesCard = (
     <Card>
       <div className="mb-3 flex items-center justify-between gap-2">
@@ -144,48 +158,17 @@ export default async function ContentDetailPage(props: PageProps<"/content/[id]"
         )}
       </div>
       {storageReady && (
-        <div className={files.length > 0 ? "mb-4 border-b border-border pb-4" : ""}>
+        <div className="mb-4 space-y-3 border-b border-border pb-4">
           <Uploader fixedClientId={c.clientId} contentId={c.id} defaultKind={files.length === 0 ? "raw" : "edit"} />
+          <UploadLinkCard
+            initialToken={c.uploadToken}
+            description="برای فیلم‌بردار دوم، تدوین‌گر یا هر کسی که باید فایل همین محتوا را بفرستد"
+            onCreate={createContentUploadLink.bind(null, c.id)}
+            onDisable={disableContentUploadLink.bind(null, c.id)}
+          />
         </div>
       )}
-      {files.length === 0 ? (
-        <p className="mt-3 text-xs text-muted-foreground">
-          هنوز فایلی برای این محتوا ثبت نشده است؛ از کادر بالا فایل خام یا نسخه تدوین‌شده را آپلود کنید.
-        </p>
-      ) : (
-        <ul className="divide-y divide-border">
-          {files.map((f) => {
-            const Icon = f.mime.startsWith("video/") ? FileVideo : FileIcon;
-            return (
-              <li key={f.id} className="flex items-center gap-3 py-3">
-                <Icon className="size-5 shrink-0 text-muted-foreground" />
-                <div className="min-w-0 flex-1">
-                  <p className="flex items-center gap-2 truncate text-sm font-medium">
-                    <Badge tone={f.kind === "edit" ? "primary" : "neutral"}>
-                      {KIND_LABELS[f.kind]}
-                      {f.version && ` v${toPersianDigits(f.version)}`}
-                    </Badge>
-                    <span className="truncate">{f.name}</span>
-                  </p>
-                  <p className="text-xs text-muted-foreground">
-                    {formatBytes(f.size)} · {formatJalaliDateTime(f.createdAt)}
-                    {f.uploader && ` · ${f.uploader}`}
-                  </p>
-                </div>
-                {f.mime.startsWith("video/") && (
-                  <Link href={`/content/${c.id}/video/${f.id}`} className="inline-flex items-center gap-1 rounded-full px-2.5 py-1.5 text-xs font-medium text-primary hover:bg-primary/10" title="زیرنویس و کلیپ‌ساز">
-                    <Wand2 className="size-4" />
-                    <span className="max-sm:hidden">زیرنویس و کلیپ</span>
-                  </Link>
-                )}
-                <Link href={`/files/${f.id}/download`} prefetch={false} className="rounded-xl p-2 text-muted-foreground hover:bg-muted hover:text-primary" title="دانلود">
-                  <Download className="size-4" />
-                </Link>
-              </li>
-            );
-          })}
-        </ul>
-      )}
+      <ContentFilesList contentId={c.id} files={fileItems} />
     </Card>
   );
 

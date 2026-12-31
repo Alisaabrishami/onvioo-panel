@@ -6,9 +6,11 @@ import { redirect } from "next/navigation";
 import * as z from "zod";
 import { db, schema } from "@/db";
 import { audit } from "@/lib/audit";
-import { requireAdmin } from "@/lib/auth/dal";
+import { requireAdmin, requireTeam } from "@/lib/auth/dal";
 import { deleteUserSessions } from "@/lib/auth/session";
+import { isUuid } from "@/lib/data";
 import { normalizePhone, toLatinDigits } from "@/lib/format";
+import { ensureClientUploadToken, revokeClientUploadToken } from "@/lib/guest-upload";
 
 export type FormState = {
   errors?: Record<string, string[]>;
@@ -149,4 +151,26 @@ export async function removePortalUser(clientId: string, userId: string): Promis
     );
   await audit(admin.id, "delete", "portal_user", userId, { clientId });
   revalidatePath(`/clients/${clientId}`);
+}
+
+export async function createClientUploadLink(
+  clientId: string,
+  regenerate = false,
+): Promise<{ ok: boolean; token?: string }> {
+  const user = await requireTeam();
+  if (!isUuid(clientId)) return { ok: false };
+  const token = await ensureClientUploadToken(clientId, regenerate);
+  if (!token) return { ok: false };
+  await audit(user.id, regenerate ? "regenerate_upload_link" : "create_upload_link", "client", clientId);
+  revalidatePath(`/clients/${clientId}`);
+  return { ok: true, token };
+}
+
+export async function disableClientUploadLink(clientId: string): Promise<{ ok: boolean }> {
+  const user = await requireTeam();
+  if (!isUuid(clientId)) return { ok: false };
+  await revokeClientUploadToken(clientId);
+  await audit(user.id, "revoke_upload_link", "client", clientId);
+  revalidatePath(`/clients/${clientId}`);
+  return { ok: true };
 }

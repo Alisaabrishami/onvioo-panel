@@ -80,21 +80,26 @@ export async function finishUpload(actor: Actor, raw: UploadInput & { key: strin
   const size = await storedSize(key);
   if (size === null) throw new OpsError("not_uploaded", "فایل هنوز در فضای ذخیره‌سازی نیست؛ اول آپلود را کامل کنید", 409);
 
-  let version: number | null = null;
-  if (where.contentId && where.kind === "edit") {
-    // Each new edit of a content item is the next version: v1, v2…
-    const [row] = await db
-      .select({ max: max(schema.files.version) })
-      .from(schema.files)
-      .where(and(eq(schema.files.contentId, where.contentId), eq(schema.files.kind, "edit")));
-    version = (row?.max ?? 0) + 1;
-  }
-  const [file] = await db
-    .insert(schema.files)
-    .values({ key, name: input.name, mime: input.mime, size, ...where, version, uploadedBy: actor.id })
-    .returning();
+  // Lock the parent content row during edit-version numbering so concurrent uploaders never collide on version numbers
+  const file = await db.transaction(async (tx) => {
+    let version: number | null = null;
+    if (where.contentId && where.kind === "edit") {
+      await tx.select({ id: schema.contents.id }).from(schema.contents).where(eq(schema.contents.id, where.contentId)).for("update");
+      const [row] = await tx
+        .select({ max: max(schema.files.version) })
+        .from(schema.files)
+        .where(and(eq(schema.files.contentId, where.contentId), eq(schema.files.kind, "edit")));
+      version = (row?.max ?? 0) + 1;
+    }
+    const [inserted] = await tx
+      .insert(schema.files)
+      .values({ key, name: input.name, mime: input.mime, size, ...where, version, uploadedBy: actor.id })
+      .returning();
+    return inserted;
+  });
   await audit(actor.id, "upload", "file", file.id, { name: input.name });
   revalidatePath("/files");
+  revalidatePath("/dashboard");
   if (where.clientId) revalidatePath(`/clients/${where.clientId}`);
   if (where.contentId) revalidatePath(`/content/${where.contentId}`);
   return file;

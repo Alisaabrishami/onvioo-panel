@@ -20,6 +20,11 @@ export type ResumableTarget = {
   clientId?: string | null;
   contentId?: string | null;
   kind?: FileKind;
+  // Set when uploading through a public shareable multi-uploader link (/upload/[token])
+  guest?: {
+    token: string;
+    uploaderName: string;
+  };
 };
 
 type SavedSession = {
@@ -181,8 +186,20 @@ export class ResumableUploadTask {
     private target: ResumableTarget,
     private onUpdate: (snap: UploadSnapshot) => void,
   ) {
-    const scope = `${target.contentId ?? target.clientId ?? "general"}:${target.kind ?? "other"}`;
+    const scope = target.guest
+      ? `guest:${target.guest.token.slice(0, 12)}:${target.kind ?? "raw"}`
+      : `${target.contentId ?? target.clientId ?? "general"}:${target.kind ?? "other"}`;
     this.fingerprint = uploadFingerprint(file, scope);
+  }
+
+  private multipartEndpoint(): string {
+    return this.target.guest ? "/api/uploads/guest/multipart" : "/api/uploads/multipart";
+  }
+
+  private guestFields(): Record<string, unknown> {
+    return this.target.guest
+      ? { token: this.target.guest.token, uploaderName: this.target.guest.uploaderName }
+      : {};
   }
 
   private totalUploadedBytes(): number {
@@ -291,7 +308,8 @@ export class ResumableUploadTask {
     this.status = "cancelled";
     this.emit();
     if (s) {
-      await postJson("/api/uploads/multipart", {
+      await postJson(this.multipartEndpoint(), {
+        ...this.guestFields(),
         action: "abort",
         mode: s.mode,
         key: s.key,
@@ -305,7 +323,8 @@ export class ResumableUploadTask {
 
     const cached = readSaved(this.fingerprint);
     if (cached) {
-      const st = await postJson<{ exists: boolean; uploadedParts: number[] }>("/api/uploads/multipart", {
+      const st = await postJson<{ exists: boolean; uploadedParts: number[] }>(this.multipartEndpoint(), {
+        ...this.guestFields(),
         action: "status",
         mode: cached.mode,
         key: cached.key,
@@ -321,7 +340,8 @@ export class ResumableUploadTask {
       clearSaved(this.fingerprint);
     }
 
-    const init = await postJson<SavedSession>("/api/uploads/multipart", {
+    const init = await postJson<SavedSession>(this.multipartEndpoint(), {
+      ...this.guestFields(),
       action: "init",
       name: this.file.name,
       size: this.file.size,
@@ -346,7 +366,8 @@ export class ResumableUploadTask {
         let targetUrl: string;
         let contentType: string | null = null;
         if (session.mode === "s3") {
-          const signed = await postJson<{ url: string }>("/api/uploads/multipart", {
+          const signed = await postJson<{ url: string }>(this.multipartEndpoint(), {
+            ...this.guestFields(),
             action: "sign",
             key: session.key,
             uploadId: session.uploadId,
@@ -354,7 +375,9 @@ export class ResumableUploadTask {
           });
           targetUrl = signed.url;
         } else {
-          targetUrl = `/api/uploads/part?uploadId=${encodeURIComponent(session.uploadId)}&partNumber=${partNumber}`;
+          targetUrl = this.target.guest
+            ? `/api/uploads/guest/part?token=${encodeURIComponent(this.target.guest.token)}&uploadId=${encodeURIComponent(session.uploadId)}&partNumber=${partNumber}`
+            : `/api/uploads/part?uploadId=${encodeURIComponent(session.uploadId)}&partNumber=${partNumber}`;
           contentType = "application/octet-stream";
         }
         const res = await putChunk(
@@ -422,7 +445,8 @@ export class ResumableUploadTask {
       this.status = "completing";
       this.emit();
 
-      const completed = await postJson<{ ok: true; file: { id: string } }>("/api/uploads/multipart", {
+      const completed = await postJson<{ ok: true; file: { id: string } }>(this.multipartEndpoint(), {
+        ...this.guestFields(),
         action: "complete",
         mode: session.mode,
         key: session.key,

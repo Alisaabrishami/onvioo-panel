@@ -16,6 +16,7 @@ import { ensureReviewToken, moveContentStage } from "@/lib/pipeline";
 import { REVIEW_TASK_KEY, parseTimecode } from "@/lib/content";
 import { notifyClient, notifyTeam } from "@/lib/notify";
 import { getSetting, setSetting } from "@/lib/settings";
+import { ensureContentUploadToken, revokeContentUploadToken } from "@/lib/guest-upload";
 import { defaultContentTitle } from "@/lib/upload-helpers";
 
 const contentSchema = z.object({
@@ -311,6 +312,28 @@ export async function generateReviewLink(contentId: string): Promise<{ ok: boole
   if (!token) return { ok: false };
   revalidatePath(`/content/${contentId}`);
   return { ok: true, token };
+}
+
+export async function createContentUploadLink(
+  contentId: string,
+  regenerate = false,
+): Promise<{ ok: boolean; token?: string }> {
+  const user = await requireTeam();
+  if (!isUuid(contentId)) return { ok: false };
+  const token = await ensureContentUploadToken(contentId, regenerate);
+  if (!token) return { ok: false };
+  await audit(user.id, regenerate ? "regenerate_upload_link" : "create_upload_link", "content", contentId);
+  revalidatePath(`/content/${contentId}`);
+  return { ok: true, token };
+}
+
+export async function disableContentUploadLink(contentId: string): Promise<{ ok: boolean }> {
+  const user = await requireTeam();
+  if (!isUuid(contentId)) return { ok: false };
+  await revokeContentUploadToken(contentId);
+  await audit(user.id, "revoke_upload_link", "content", contentId);
+  revalidatePath(`/content/${contentId}`);
+  return { ok: true };
 }
 
 export async function saveReviewSettings(formData: FormData): Promise<void> {
